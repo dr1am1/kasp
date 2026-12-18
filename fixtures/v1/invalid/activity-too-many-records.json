@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "kasp.activity.v1",
+  "kind": "activity_page",
+  "dataOrigin": "synthetic",
+  "source": {
+    "provider": "synthetic-activity-export",
+    "exportedAt": "2026-12-17T02:00:00Z",
+    "redaction": "partial"
+  },
+  "coverage": {
+    "declaredScope": "subset",
+    "pageNumber": 1,
+    "recordsOnPage": 201,
+    "hasNextPage": false,
+    "truncated": false
+  },
+  "records": [
+    {
+      "recordId": "synthetic-placeholder",
+      "occurredAt": "2026-12-17T01:10:00Z",
+      "amount": {
+        "atomicAmount": "1",
+        "asset": {
+          "chain": "synthetic-chain",
+          "assetId": "synthetic-usdc-6",
+          "decimals": 6
+        }
+      },
+      "paymentSource": "undetermined"
+    }
+  ]
+}
+

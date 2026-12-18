@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+.kite-passport*
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+*.tgz
+reports/
+*-output.txt
+

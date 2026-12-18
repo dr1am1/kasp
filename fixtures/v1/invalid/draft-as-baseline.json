@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "kasp.draft.v1",
+  "kind": "draft",
+  "dataOrigin": "synthetic",
+  "sourceType": "unapproved_draft",
+  "baselineEligible": true,
+  "targetVersion": "synthetic-kite-2026-12",
+  "adapter": {
+    "adapterVersion": "0.1.0",
+    "sourceDocumentVersion": "kasp.draft.v1",
+    "mappingStatus": "assumed"
+  },
+  "proposedTerms": {
+    "currency": "USDC",
+    "perCallLimit": "0.25",
+    "totalLimit": "1.50",
+    "ttlSeconds": 1800,
+    "paymentSource": "separate_session"
+  }
+}
+

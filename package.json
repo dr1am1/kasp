@@ -1,0 +1,45 @@
+{
+  "name": "@kasp/cli",
+  "version": "0.1.0",
+  "description": "Offline Kite payment authorization and evidence reviewer",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "node": ">=22 <23"
+  },
+  "files": [
+    "dist",
+    "schemas",
+    "fixtures",
+    "README.md",
+    "VERSION.json",
+    "sources.lock.json",
+    "LICENSE"
+  ],
+  "bin": {
+    "kasp": "dist/src/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "validate:fixtures": "npm run build && node dist/src/cli.js validate-fixtures",
+    "check": "npm run typecheck && npm test && npm run validate:fixtures"
+  },
+  "dependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.13",
+    "typescript": "5.8.3"
+  }
+}
+

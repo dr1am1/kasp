@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "kasp.approval.v1",
+  "kind": "approval_baseline",
+  "dataOrigin": "synthetic",
+  "baselineType": "user_claim",
+  "targetVersion": "synthetic-kite-2026-12",
+  "claimedBy": "user",
+  "transcribedAt": "2026-12-17T01:05:00Z",
+  "attestation": "user_declared",
+  "terms": {
+    "currency": "USDC",
+    "perCallLimit": "0.25",
+    "totalLimit": "2.00",
+    "ttlSeconds": 3600,
+    "paymentSource": "separate_session"
+  }
+}
+

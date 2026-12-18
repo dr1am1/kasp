@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "kasp.activity.v1",
+  "kind": "activity_page",
+  "dataOrigin": "synthetic",
+  "source": {
+    "provider": "synthetic-activity-export",
+    "exportedAt": "2026-12-17T02:00:00Z",
+    "redaction": "partial"
+  },
+  "coverage": {
+    "declaredScope": "subset",
+    "pageNumber": 1,
+    "recordsOnPage": 2,
+    "totalRecords": 4,
+    "hasNextPage": true,
+    "nextCursor": "synthetic-page-2",
+    "truncated": false
+  },
+  "records": [
+    {
+      "recordId": "synthetic-event-001",
+      "occurredAt": "2026-12-17T01:10:00Z",
+      "serviceId": "service-synthetic-weather",
+      "sessionId": "session-synthetic-001",
+      "amount": {
+        "atomicAmount": "125000",
+        "asset": {
+          "chain": "synthetic-chain",
+          "assetId": "synthetic-usdc-6",
+          "decimals": 6,
+          "symbol": "USDC"
+        }
+      },
+      "paymentSource": "separate_session",
+      "status": "observed"
+    },
+    {
+      "recordId": "synthetic-event-002",
+      "occurredAt": "2026-12-17T01:20:00Z",
+      "serviceId": "service-synthetic-weather",
+      "sessionId": "session-synthetic-001",
+      "amount": {
+        "atomicAmount": "125000",
+        "asset": {
+          "chain": "synthetic-chain",
+          "assetId": "synthetic-usdc-6",
+          "decimals": 6,
+          "symbol": "USDC"
+        }
+      },
+      "paymentSource": "separate_session",
+      "status": "observed"
+    }
+  ]
+}
+

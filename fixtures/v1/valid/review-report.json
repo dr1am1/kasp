@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "kasp.review.v1",
+  "kind": "review_report",
+  "dataOrigin": "synthetic",
+  "generatedAt": "2026-12-17T00:15:00Z",
+  "projectVersion": "0.1.0",
+  "targetVersion": "synthetic-kite-2026-12",
+  "policyAssessment": {
+    "contentParsed": true,
+    "trustStatus": "trusted_copy_present",
+    "note": "Structure was parsed; policy provenance was not independently verified."
+  },
+  "outcome": "completed",
+  "budgetComparison": "within_declared_limits",
+  "constraints": [
+    {
+      "constraintId": "endpoint_scope",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "synthetic-draft",
+        "evidencePath": "/proposedTerms"
+      }
+    }
+  ],
+  "findings": [],
+  "limitations": [
+    "Policy content was parsed but its source was not verified.",
+    "No Passport runtime behavior was checked."
+  ]
+}
+

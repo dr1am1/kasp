@@ -1,0 +1,17 @@
+{
+  "projectVersion": "0.1.0",
+  "schemaFamily": "kasp.schema",
+  "schemaRevision": "1.0.0",
+  "sourceLockVersion": "kasp.sources/1",
+  "node": ">=22 <23",
+  "documentVersions": {
+    "policy": "kasp.policy.v1",
+    "service_quote": "kasp.quote.v1",
+    "draft": "kasp.draft.v1",
+    "approval_baseline": "kasp.approval.v1",
+    "activity_page": "kasp.activity.v1",
+    "review_report": "kasp.review.v1",
+    "reconcile_report": "kasp.reconcile.v1"
+  }
+}
+

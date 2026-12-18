@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "kasp.quote.v1",
+  "kind": "service_quote",
+  "dataOrigin": "synthetic",
+  "quoteId": "quote-synthetic-001",
+  "serviceId": "service-synthetic-weather",
+  "capturedAt": "2026-12-17T00:10:00Z",
+  "source": {
+    "sourceId": "synthetic-402-observation",
+    "observedAt": "2026-12-17T00:10:00Z"
+  },
+  "price": {
+    "atomicAmount": "125000",
+    "asset": {
+      "chain": "synthetic-chain",
+      "assetId": "synthetic-usdc-6",
+      "decimals": 6,
+      "symbol": "USDC"
+    }
+  },
+  "routingCost": {
+    "status": "not_stated"
+  }
+}
+

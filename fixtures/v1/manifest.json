@@ -1,0 +1,120 @@
+{
+  "manifestVersion": "kasp.fixtures/1",
+  "schemaRevision": "1.0.0",
+  "provenance": "synthetic",
+  "containsRealAccountData": false,
+  "fixtures": [
+    {
+      "file": "valid/policy-trusted.json",
+      "documentKind": "policy",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/policy-unverified.json",
+      "documentKind": "policy",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/quote.json",
+      "documentKind": "service_quote",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/draft.json",
+      "documentKind": "draft",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/approval-official.json",
+      "documentKind": "approval_baseline",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/approval-claim.json",
+      "documentKind": "approval_baseline",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/activity-page.json",
+      "documentKind": "activity_page",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/review-report.json",
+      "documentKind": "review_report",
+      "expected": "valid"
+    },
+    {
+      "file": "valid/reconcile-report.json",
+      "documentKind": "reconcile_report",
+      "expected": "valid"
+    },
+    {
+      "file": "invalid/policy-floating-limit.json",
+      "documentKind": "policy",
+      "expected": "invalid",
+      "expectedIssueKeyword": "type"
+    },
+    {
+      "file": "invalid/policy-unknown-trust.json",
+      "documentKind": "policy",
+      "expected": "invalid",
+      "expectedIssueKeyword": "enum"
+    },
+    {
+      "file": "invalid/policy-present-without-digest.json",
+      "documentKind": "policy",
+      "expected": "invalid",
+      "expectedIssueKeyword": "required"
+    },
+    {
+      "file": "invalid/quote-negative-atomic.json",
+      "documentKind": "service_quote",
+      "expected": "invalid",
+      "expectedIssueKeyword": "pattern"
+    },
+    {
+      "file": "invalid/quote-zero-with-amount.json",
+      "documentKind": "service_quote",
+      "expected": "invalid",
+      "expectedIssueKeyword": "false_schema"
+    },
+    {
+      "file": "invalid/draft-as-baseline.json",
+      "documentKind": "draft",
+      "expected": "invalid",
+      "expectedIssueKeyword": "const"
+    },
+    {
+      "file": "invalid/claim-without-attestation.json",
+      "documentKind": "approval_baseline",
+      "expected": "invalid",
+      "expectedIssueKeyword": "required"
+    },
+    {
+      "file": "invalid/reconcile-complete-from-subset.json",
+      "documentKind": "reconcile_report",
+      "expected": "invalid",
+      "expectedIssueKeyword": "enum"
+    },
+    {
+      "file": "invalid/review-trusted-policy-as-unsafe.json",
+      "documentKind": "review_report",
+      "expected": "invalid",
+      "expectedIssueKeyword": "enum"
+    },
+    {
+      "file": "invalid/unknown-field.json",
+      "documentKind": "policy",
+      "expected": "invalid",
+      "expectedIssueKeyword": "additionalProperties"
+    },
+    {
+      "file": "invalid/activity-too-many-records.json",
+      "documentKind": "activity_page",
+      "expected": "invalid",
+      "expectedIssueKeyword": "maximum"
+    }
+  ]
+}
+

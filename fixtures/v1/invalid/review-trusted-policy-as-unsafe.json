@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "kasp.review.v1",
+  "kind": "review_report",
+  "dataOrigin": "synthetic",
+  "generatedAt": "2026-12-17T00:15:00Z",
+  "projectVersion": "0.1.0",
+  "targetVersion": "synthetic-kite-2026-12",
+  "targetVersion": "synthetic-kite-2026-12",
+  "policyAssessment": {
+    "contentParsed": true,
+    "trustStatus": "trusted_copy_present"
+  },
+  "outcome": "completed_with_unverified_policy",
+  "budgetComparison": "not_evaluated",
+  "constraints": [],
+  "findings": [],
+  "limitations": []
+}
+

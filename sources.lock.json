@@ -1,0 +1,80 @@
+{
+  "lockVersion": "kasp.sources/1",
+  "reviewBaseline": {
+    "date": "2026-12-16",
+    "timezone": "Asia/Shanghai",
+    "mode": "offline_snapshot_from_coordination_plan",
+    "note": "The URLs below are recorded for later review. They were not fetched or revalidated while preparing D1."
+  },
+  "sources": [
+    {
+      "id": "kite-developer-docs",
+      "url": "https://docs.gokite.ai/",
+      "kind": "public_documentation",
+      "observedAt": "2026-12-16",
+      "verification": "not_rechecked_offline",
+      "purpose": "Ecosystem and developer entry point"
+    },
+    {
+      "id": "kite-api-reference",
+      "url": "https://docs.gokite.ai/api-reference",
+      "kind": "public_documentation",
+      "observedAt": "2026-12-16",
+      "verification": "not_rechecked_offline",
+      "purpose": "Public API surface review; no stable KASP-facing HTTP contract is assumed"
+    },
+    {
+      "id": "kpass-cli-reference",
+      "url": "https://docs.gokite.ai/reference/kpass-cli",
+      "kind": "public_documentation",
+      "observedAt": "2026-12-16",
+      "verification": "not_rechecked_offline",
+      "purpose": "CLI command names and documented output envelope observations"
+    },
+    {
+      "id": "allowance-and-sessions",
+      "url": "https://docs.gokite.ai/passport/payments/allowance",
+      "kind": "public_documentation",
+      "observedAt": "2026-12-16",
+      "verification": "not_rechecked_offline",
+      "purpose": "Allowance and separate-session payment-source terminology"
+    },
+    {
+      "id": "service-provider-guide",
+      "url": "https://docs.gokite.ai/passport/seller",
+      "kind": "public_documentation",
+      "observedAt": "2026-12-16",
+      "verification": "not_rechecked_offline",
+      "purpose": "x402 and MPP seller-side context; not treated as a buyer session schema"
+    },
+    {
+      "id": "passport-skills",
+      "url": "https://docs.gokite.ai/reference/passport-skills",
+      "kind": "public_documentation",
+      "observedAt": "2026-12-16",
+      "verification": "not_rechecked_offline",
+      "purpose": "Official discovery, session draft and delegation workflow description"
+    },
+    {
+      "id": "passport-skills-repository",
+      "url": "https://github.com/gokite-ai/passport-skills",
+      "kind": "public_repository",
+      "revision": "4567a8126fd03582916a75d3e6df86be12defa38",
+      "observedAt": "2026-12-16",
+      "verification": "revision_recorded_from_plan_not_rechecked_offline",
+      "purpose": "Review snapshot for schema terminology and known version differences"
+    }
+  ],
+  "runtimeAssumptions": [
+    "A-01",
+    "A-02",
+    "A-03",
+    "A-04",
+    "A-05",
+    "A-06",
+    "A-07",
+    "A-08",
+    "A-09"
+  ]
+}
+

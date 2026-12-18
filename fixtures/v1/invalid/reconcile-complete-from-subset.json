@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "kasp.reconcile.v1",
+  "kind": "reconcile_report",
+  "dataOrigin": "synthetic",
+  "generatedAt": "2026-12-17T02:05:00Z",
+  "projectVersion": "0.1.0",
+  "baselineType": "official_post_approval",
+  "conclusion": "no_discrepancy_in_covered_fields",
+  "coverage": {
+    "scope": "complete",
+    "pagesProvided": 1,
+    "recordsExamined": 2,
+    "providerCoverageClaim": "complete",
+    "limitations": []
+  },
+  "findings": [],
+  "limitations": []
+}
+

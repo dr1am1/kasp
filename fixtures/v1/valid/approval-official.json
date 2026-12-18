@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "kasp.approval.v1",
+  "kind": "approval_baseline",
+  "dataOrigin": "synthetic",
+  "baselineType": "official_post_approval",
+  "targetVersion": "synthetic-kite-2026-12",
+  "source": {
+    "sourceId": "synthetic-passport-export",
+    "retrievedAt": "2026-12-17T01:00:00Z",
+    "artifactSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "approvedAt": "2026-12-17T00:30:00Z",
+  "terms": {
+    "currency": "USDC",
+    "perCallLimit": "0.25",
+    "totalLimit": "1.50",
+    "ttlSeconds": 1800,
+    "paymentSource": "separate_session"
+  }
+}
+

@@ -1,0 +1,897 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kasp.local/schemas/v1/kasp.schema.json",
+  "title": "KASP v1 documents",
+  "oneOf": [
+    { "$ref": "#/$defs/policy" },
+    { "$ref": "#/$defs/serviceQuote" },
+    { "$ref": "#/$defs/draft" },
+    { "$ref": "#/$defs/approvalOfficial" },
+    { "$ref": "#/$defs/approvalClaim" },
+    { "$ref": "#/$defs/activityPage" },
+    { "$ref": "#/$defs/reviewReport" },
+    { "$ref": "#/$defs/reconcileReport" }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "dateTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "versionString": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?$"
+    },
+    "targetVersion": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+    },
+    "ruleId": {
+      "type": "string",
+      "pattern": "^KASP-[A-Z]+(?:-[A-Z]+)*-[0-9]{3}$"
+    },
+    "decimalString": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$",
+      "maxLength": 80
+    },
+    "atomicAmount": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]*)$",
+      "maxLength": 80
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]{1,11}$"
+    },
+    "dataOrigin": {
+      "type": "string",
+      "enum": [
+        "synthetic",
+        "public_source",
+        "user_provided_redacted",
+        "derived",
+        "unknown"
+      ]
+    },
+    "paymentSource": {
+      "type": "string",
+      "enum": [
+        "allowance",
+        "separate_session",
+        "other",
+        "undetermined"
+      ]
+    },
+    "constraintClass": {
+      "type": "string",
+      "enum": [
+        "enforced",
+        "recorded_only",
+        "local_only",
+        "unknown_for_version"
+      ]
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chain", "assetId", "decimals"],
+      "properties": {
+        "chain": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{1,31}$"
+        },
+        "assetId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "decimals": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 36
+        },
+        "symbol": {
+          "type": "string",
+          "pattern": "^[A-Z0-9]{2,16}$"
+        }
+      }
+    },
+    "amount": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["atomicAmount", "asset"],
+      "properties": {
+        "atomicAmount": {
+          "$ref": "#/$defs/atomicAmount"
+        },
+        "asset": {
+          "$ref": "#/$defs/asset"
+        }
+      }
+    },
+    "sourceRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceId", "evidencePath"],
+      "properties": {
+        "sourceId": {
+          "$ref": "#/$defs/identifier"
+        },
+        "evidencePath": {
+          "type": "string",
+          "pattern": "^/[^\\s]*$",
+          "maxLength": 256
+        },
+        "observedAt": {
+          "$ref": "#/$defs/dateTime"
+        }
+      }
+    },
+    "policyTrust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "userConfirmed", "trustedCopyStatus"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "enum": [
+            "user_supplied_outside_kasp",
+            "agent_generated",
+            "unknown"
+          ]
+        },
+        "userConfirmed": {
+          "type": "boolean"
+        },
+        "trustedCopyStatus": {
+          "type": "string",
+          "enum": ["present", "missing", "not_provided"]
+        },
+        "trustedCopySha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "trustedCopyObservedAt": {
+          "$ref": "#/$defs/dateTime"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "trustedCopyStatus": { "const": "present" }
+            },
+            "required": ["trustedCopyStatus"]
+          },
+          "then": {
+            "required": ["trustedCopySha256", "trustedCopyObservedAt"],
+            "properties": {
+              "trustedCopySha256": { "$ref": "#/$defs/sha256" },
+              "trustedCopyObservedAt": { "$ref": "#/$defs/dateTime" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "trustedCopyStatus": {
+                "enum": ["missing", "not_provided"]
+              }
+            },
+            "required": ["trustedCopyStatus"]
+          },
+          "then": {
+            "properties": {
+              "trustedCopySha256": false,
+              "trustedCopyObservedAt": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "enum": ["agent_generated", "unknown"]
+              }
+            },
+            "required": ["source"]
+          },
+          "then": {
+            "properties": {
+              "trustedCopyStatus": { "not": { "const": "present" } }
+            }
+          }
+        }
+      ]
+    },
+    "budgetLimits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency", "perCallLimit", "totalLimit"],
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/currency"
+        },
+        "perCallLimit": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "totalLimit": {
+          "$ref": "#/$defs/decimalString"
+        }
+      }
+    },
+    "paymentSourcePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preferred", "disallowed"],
+      "properties": {
+        "preferred": {
+          "$ref": "#/$defs/paymentSource"
+        },
+        "disallowed": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["allowance", "separate_session", "other"]
+          },
+          "uniqueItems": true,
+          "maxItems": 3
+        }
+      }
+    },
+    "approvedTerms": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "perCallLimit",
+        "totalLimit",
+        "ttlSeconds",
+        "paymentSource"
+      ],
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/currency"
+        },
+        "perCallLimit": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "totalLimit": {
+          "$ref": "#/$defs/decimalString"
+        },
+        "ttlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31536000
+        },
+        "paymentSource": {
+          "$ref": "#/$defs/paymentSource"
+        }
+      }
+    },
+    "routingCost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["explicit_zero", "amount", "not_stated", "unknown"]
+        },
+        "amount": {
+          "$ref": "#/$defs/amount"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["status"],
+            "properties": {
+              "status": { "const": "amount" }
+            }
+          },
+          "then": {
+            "required": ["amount"],
+            "properties": {
+              "amount": { "$ref": "#/$defs/amount" }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["status"],
+            "properties": {
+              "status": {
+                "enum": ["explicit_zero", "not_stated", "unknown"]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "amount": false
+            }
+          }
+        }
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ruleId",
+        "severity",
+        "constraintClass",
+        "expectedSource",
+        "actualSource"
+      ],
+      "properties": {
+        "ruleId": {
+          "$ref": "#/$defs/ruleId"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["info", "warning", "error"]
+        },
+        "constraintClass": {
+          "$ref": "#/$defs/constraintClass"
+        },
+        "expectedSource": {
+          "$ref": "#/$defs/sourceRef"
+        },
+        "actualSource": {
+          "$ref": "#/$defs/sourceRef"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 512
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "policyId",
+        "effectiveFrom",
+        "trust",
+        "budgetLimits",
+        "ttlLimitSeconds",
+        "paymentSourcePolicy"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.policy.v1" },
+        "kind": { "const": "policy" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "policyId": { "$ref": "#/$defs/identifier" },
+        "effectiveFrom": { "$ref": "#/$defs/dateTime" },
+        "expiresAt": { "$ref": "#/$defs/dateTime" },
+        "targetVersion": { "$ref": "#/$defs/targetVersion" },
+        "trust": { "$ref": "#/$defs/policyTrust" },
+        "budgetLimits": { "$ref": "#/$defs/budgetLimits" },
+        "ttlLimitSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 31536000
+        },
+        "paymentSourcePolicy": {
+          "$ref": "#/$defs/paymentSourcePolicy"
+        }
+      }
+    },
+    "serviceQuote": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "quoteId",
+        "serviceId",
+        "capturedAt",
+        "source",
+        "price"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.quote.v1" },
+        "kind": { "const": "service_quote" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "quoteId": { "$ref": "#/$defs/identifier" },
+        "serviceId": { "$ref": "#/$defs/identifier" },
+        "capturedAt": { "$ref": "#/$defs/dateTime" },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sourceId", "observedAt"],
+          "properties": {
+            "sourceId": { "$ref": "#/$defs/identifier" },
+            "observedAt": { "$ref": "#/$defs/dateTime" }
+          }
+        },
+        "price": { "$ref": "#/$defs/amount" },
+        "routingCost": { "$ref": "#/$defs/routingCost" }
+      }
+    },
+    "draft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "sourceType",
+        "baselineEligible",
+        "targetVersion",
+        "adapter",
+        "proposedTerms"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.draft.v1" },
+        "kind": { "const": "draft" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "sourceType": { "const": "unapproved_draft" },
+        "baselineEligible": { "const": false },
+        "targetVersion": { "$ref": "#/$defs/targetVersion" },
+        "adapter": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "adapterVersion",
+            "sourceDocumentVersion",
+            "mappingStatus"
+          ],
+          "properties": {
+            "adapterVersion": { "$ref": "#/$defs/versionString" },
+            "sourceDocumentVersion": {
+              "type": "string",
+              "pattern": "^kasp\\.[a-z_]+\\.[a-z0-9]+$"
+            },
+            "mappingStatus": {
+              "type": "string",
+              "enum": ["verified", "assumed", "unknown"]
+            }
+          }
+        },
+        "proposedTerms": { "$ref": "#/$defs/approvedTerms" }
+      }
+    },
+    "approvalOfficial": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "baselineType",
+        "targetVersion",
+        "source",
+        "approvedAt",
+        "terms"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.approval.v1" },
+        "kind": { "const": "approval_baseline" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "baselineType": { "const": "official_post_approval" },
+        "targetVersion": { "$ref": "#/$defs/targetVersion" },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sourceId", "retrievedAt", "artifactSha256"],
+          "properties": {
+            "sourceId": { "$ref": "#/$defs/identifier" },
+            "retrievedAt": { "$ref": "#/$defs/dateTime" },
+            "artifactSha256": { "$ref": "#/$defs/sha256" }
+          }
+        },
+        "approvedAt": { "$ref": "#/$defs/dateTime" },
+        "terms": { "$ref": "#/$defs/approvedTerms" }
+      }
+    },
+    "approvalClaim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "baselineType",
+        "targetVersion",
+        "claimedBy",
+        "transcribedAt",
+        "attestation",
+        "terms"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.approval.v1" },
+        "kind": { "const": "approval_baseline" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "baselineType": { "const": "user_claim" },
+        "targetVersion": { "$ref": "#/$defs/targetVersion" },
+        "claimedBy": { "const": "user" },
+        "transcribedAt": { "$ref": "#/$defs/dateTime" },
+        "attestation": { "const": "user_declared" },
+        "terms": { "$ref": "#/$defs/approvedTerms" }
+      }
+    },
+    "activityPage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "source",
+        "coverage",
+        "records"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.activity.v1" },
+        "kind": { "const": "activity_page" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider", "exportedAt", "redaction"],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$"
+            },
+            "exportedAt": { "$ref": "#/$defs/dateTime" },
+            "redaction": {
+              "type": "string",
+              "enum": ["none", "partial", "unknown"]
+            }
+          }
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "declaredScope",
+            "pageNumber",
+            "recordsOnPage",
+            "hasNextPage",
+            "truncated"
+          ],
+          "properties": {
+            "declaredScope": {
+              "type": "string",
+              "enum": [
+                "subset",
+                "declared_complete_by_provider",
+                "unknown"
+              ]
+            },
+            "pageNumber": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "recordsOnPage": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 200
+            },
+            "totalRecords": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "hasNextPage": {
+              "type": "boolean"
+            },
+            "nextCursor": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "truncated": {
+              "type": "boolean"
+            }
+          }
+        },
+        "records": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/activityRecord" }
+        }
+      }
+    },
+    "activityRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "recordId",
+        "occurredAt",
+        "amount",
+        "paymentSource"
+      ],
+      "properties": {
+        "recordId": { "$ref": "#/$defs/identifier" },
+        "occurredAt": { "$ref": "#/$defs/dateTime" },
+        "serviceId": { "$ref": "#/$defs/identifier" },
+        "sessionId": { "$ref": "#/$defs/identifier" },
+        "amount": { "$ref": "#/$defs/amount" },
+        "paymentSource": { "$ref": "#/$defs/paymentSource" },
+        "status": {
+          "type": "string",
+          "enum": ["observed", "failed", "unknown"]
+        }
+      }
+    },
+    "reviewReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "generatedAt",
+        "projectVersion",
+        "targetVersion",
+        "policyAssessment",
+        "outcome",
+        "budgetComparison",
+        "constraints",
+        "findings",
+        "limitations"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.review.v1" },
+        "kind": { "const": "review_report" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "generatedAt": { "$ref": "#/$defs/dateTime" },
+        "projectVersion": { "$ref": "#/$defs/versionString" },
+        "targetVersion": { "$ref": "#/$defs/targetVersion" },
+        "policyAssessment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["contentParsed", "trustStatus"],
+          "properties": {
+            "contentParsed": { "type": "boolean" },
+            "trustStatus": {
+              "type": "string",
+              "enum": [
+                "trusted_copy_present",
+                "unverified",
+                "unknown"
+              ]
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "completed_with_unverified_policy",
+            "indeterminate",
+            "unsupported_input"
+          ]
+        },
+        "budgetComparison": {
+          "type": "string",
+          "enum": [
+            "within_declared_limits",
+            "discrepancy_detected",
+            "not_comparable",
+            "not_evaluated"
+          ]
+        },
+        "constraints": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/constraintAssessment" }
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/finding" }
+        },
+        "limitations": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["policyAssessment"],
+            "properties": {
+              "policyAssessment": {
+                "type": "object",
+                "required": ["trustStatus"],
+                "properties": {
+                  "trustStatus": {
+                    "not": { "const": "trusted_copy_present" }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": ["outcome", "budgetComparison"],
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "completed_with_unverified_policy",
+                  "indeterminate",
+                  "unsupported_input"
+                ]
+              },
+              "budgetComparison": {
+                "enum": [
+                  "discrepancy_detected",
+                  "not_comparable",
+                  "not_evaluated"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["policyAssessment"],
+            "properties": {
+              "policyAssessment": {
+                "type": "object",
+                "required": ["trustStatus"],
+                "properties": {
+                  "trustStatus": { "const": "trusted_copy_present" }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": ["outcome", "budgetComparison"],
+            "properties": {
+              "outcome": { "enum": ["completed", "indeterminate", "unsupported_input"] },
+              "budgetComparison": {
+                "enum": [
+                  "within_declared_limits",
+                  "discrepancy_detected",
+                  "not_comparable",
+                  "not_evaluated",
+                  "indeterminate"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "constraintAssessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["constraintId", "constraintClass", "evidenceSource"],
+      "properties": {
+        "constraintId": { "$ref": "#/$defs/identifier" },
+        "constraintClass": { "$ref": "#/$defs/constraintClass" },
+        "targetVersion": { "$ref": "#/$defs/targetVersion" },
+        "evidenceSource": { "$ref": "#/$defs/sourceRef" }
+      }
+    },
+    "reconcileReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schemaVersion",
+        "kind",
+        "dataOrigin",
+        "generatedAt",
+        "projectVersion",
+        "baselineType",
+        "conclusion",
+        "coverage",
+        "findings",
+        "limitations"
+      ],
+      "properties": {
+        "schemaVersion": { "const": "kasp.reconcile.v1" },
+        "kind": { "const": "reconcile_report" },
+        "dataOrigin": { "$ref": "#/$defs/dataOrigin" },
+        "generatedAt": { "$ref": "#/$defs/dateTime" },
+        "projectVersion": { "$ref": "#/$defs/versionString" },
+        "baselineType": {
+          "type": "string",
+          "enum": ["official_post_approval", "user_claim", "none"]
+        },
+        "conclusion": {
+          "type": "string",
+          "enum": [
+            "discrepancy_detected",
+            "no_discrepancy_in_covered_fields",
+            "indeterminate",
+            "unsupported_input"
+          ]
+        },
+        "coverage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scope",
+            "pagesProvided",
+            "recordsExamined",
+            "providerCoverageClaim",
+            "limitations"
+          ],
+          "properties": {
+            "scope": {
+              "type": "string",
+              "enum": ["subset", "unknown"]
+            },
+            "pagesProvided": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "recordsExamined": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "providerCoverageClaim": {
+              "type": "string",
+              "enum": ["none", "subset", "complete"]
+            },
+            "limitations": {
+              "type": "array",
+              "maxItems": 32,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256
+              }
+            }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/finding" }
+        },
+        "limitations": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "baselineType": { "const": "none" }
+            }
+          },
+          "then": {
+            "properties": {
+              "conclusion": {
+                "enum": ["indeterminate", "unsupported_input"]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+

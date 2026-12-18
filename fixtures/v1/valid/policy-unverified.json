@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "kasp.policy.v1",
+  "kind": "policy",
+  "dataOrigin": "synthetic",
+  "policyId": "policy-synthetic-unverified",
+  "effectiveFrom": "2026-12-17T00:00:00Z",
+  "targetVersion": "synthetic-kite-2026-12",
+  "trust": {
+    "source": "unknown",
+    "userConfirmed": false,
+    "trustedCopyStatus": "not_provided"
+  },
+  "budgetLimits": {
+    "currency": "USDC",
+    "perCallLimit": "1.00",
+    "totalLimit": "5.00"
+  },
+  "ttlLimitSeconds": 600,
+  "paymentSourcePolicy": {
+    "preferred": "undetermined",
+    "disallowed": []
+  }
+}
+
