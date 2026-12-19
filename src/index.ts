@@ -16,6 +16,7 @@ export {
   type SchemaValidationResult,
 } from "./schema.js";
 export {
+  assertFixtureMoney,
   loadFixtureManifest,
   parseFixtureManifest,
   validateFixtures,
@@ -23,4 +24,29 @@ export {
   type FixtureManifest,
   type FixtureResult,
 } from "./fixtures.js";
+export {
+  MoneyError,
+  MAX_DECIMAL_LENGTH,
+  MAX_DECIMAL_SCALE,
+  MAX_ATOMIC_LENGTH,
+  assertAsset,
+  assertBudgetLimits,
+  assertCurrency,
+  compareAmounts,
+  compareDecimals,
+  compareTtl,
+  deriveExpiry,
+  isSameAsset,
+  normalizeChain,
+  parseAtomicAmount,
+  parseDecimal,
+  summarizeRoutingCost,
+  type Amount,
+  type AssetIdentity,
+  type BudgetLimits,
+  type ParsedDecimal,
+  type RoutingCost,
+  type RoutingCostStatus,
+  type RoutingSummary,
+} from "./money.js";
 

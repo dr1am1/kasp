@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 
+import { assertBudgetLimits, MoneyError, type BudgetLimits } from "./money.js";
 import type { SchemaBundle, SchemaIssue } from "./schema.js";
 
 export interface FixtureEntry {
@@ -8,6 +9,7 @@ export interface FixtureEntry {
   documentKind: string;
   expected: "valid" | "invalid";
   expectedIssueKeyword?: string;
+  expectedMoneyError?: string;
 }
 
 export interface FixtureManifest {
@@ -78,6 +80,7 @@ export function parseFixtureManifest(value: unknown): FixtureManifest {
     const documentKind = fixture["documentKind"];
     const expected = fixture["expected"];
     const expectedIssueKeyword = fixture["expectedIssueKeyword"];
+    const expectedMoneyError = fixture["expectedMoneyError"];
 
     if (typeof file !== "string" || file.length > 256) {
       throw new TypeError(`fixtures[${index}].file must be a bounded string`);
@@ -99,11 +102,19 @@ export function parseFixtureManifest(value: unknown): FixtureManifest {
     ) {
       throw new TypeError(`fixtures[${index}].expectedIssueKeyword is invalid`);
     }
+    if (
+      expectedMoneyError !== undefined &&
+      (typeof expectedMoneyError !== "string" ||
+        !/^[A-Z][A-Z0-9_]{0,63}$/.test(expectedMoneyError))
+    ) {
+      throw new TypeError(`fixtures[${index}].expectedMoneyError is invalid`);
+    }
     return {
       file,
       documentKind,
       expected,
       ...(expectedIssueKeyword === undefined ? {} : { expectedIssueKeyword }),
+      ...(expectedMoneyError === undefined ? {} : { expectedMoneyError }),
     };
   });
 
@@ -149,23 +160,64 @@ export async function validateFixtures(
     }
     const value = JSON.parse(raw.toString("utf8")) as unknown;
     const validation = schema.validate(value);
-    const actual = validation.valid ? "valid" : "invalid";
+    let moneyError: string | undefined;
+    if (validation.valid && fixture.expectedMoneyError !== undefined) {
+      try {
+        assertFixtureMoney(value);
+      } catch (error) {
+        if (error instanceof MoneyError) {
+          moneyError = error.code;
+        } else {
+          throw error;
+        }
+      }
+    }
+    const actual =
+      validation.valid && (fixture.expectedMoneyError === undefined || moneyError === undefined)
+        ? "valid"
+        : "invalid";
     const keywordMatched =
-      fixture.expected === "invalid" && fixture.expectedIssueKeyword !== undefined
+      fixture.expectedIssueKeyword === undefined
+        ? true
+        : fixture.expected === "invalid"
         ? validation.issues.some(
             (issue) =>
               issue.keyword === fixture.expectedIssueKeyword?.replaceAll("_", " "),
           )
         : true;
+    const moneyMatched =
+      fixture.expectedMoneyError === undefined
+        ? true
+        : fixture.expected === "invalid"
+          ? moneyError === fixture.expectedMoneyError
+          : moneyError === undefined;
     results.push({
       file: fixture.file,
       expected: fixture.expected,
       actual,
-      passed: actual === fixture.expected && keywordMatched,
+      passed:
+        actual === fixture.expected &&
+        (fixture.expectedMoneyError === undefined ? keywordMatched : moneyMatched),
       issues: validation.issues,
     });
   }
   return results;
+}
+
+export function assertFixtureMoney(value: unknown): void {
+  if (typeof value !== "object" || value === null) return;
+  const record = value as Record<string, unknown>;
+  const limits =
+    record["kind"] === "policy"
+      ? record["budgetLimits"]
+      : record["kind"] === "draft"
+        ? record["proposedTerms"]
+        : record["kind"] === "approval_baseline"
+          ? record["terms"]
+          : undefined;
+  if (typeof limits === "object" && limits !== null) {
+    assertBudgetLimits(limits as BudgetLimits);
+  }
 }
 
 async function schemaRevision(packageRoot: string): Promise<string> {

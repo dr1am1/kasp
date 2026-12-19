@@ -5,6 +5,8 @@ import test from "node:test";
 
 import { loadSchemaBundle, readSchemaVersion } from "../src/schema.js";
 import { findPackageRoot } from "../src/paths.js";
+import { assertBudgetLimits, MoneyError } from "../src/money.js";
+import { assertFixtureMoney } from "../src/fixtures.js";
 
 const packageRoot = findPackageRoot();
 
@@ -74,6 +76,34 @@ test("zero routing cost cannot carry a hidden amount", async () => {
   );
 });
 
+test("schema accepts parseable limits but exact money validation rejects per-call above total", async () => {
+  const schema = await loadSchemaBundle(packageRoot);
+  const value = (await fixture("valid/policy-trusted.json")) as Record<
+    string,
+    unknown
+  >;
+  const limits = value["budgetLimits"] as Record<string, unknown>;
+  const result = schema.validate({
+    ...value,
+    budgetLimits: {
+      ...limits,
+      perCallLimit: "1.00",
+      totalLimit: "0.50",
+    },
+  });
+  assert.equal(result.valid, true);
+  assert.throws(
+    () =>
+      assertBudgetLimits({
+        currency: "USDC",
+        perCallLimit: "1.00",
+        totalLimit: "0.50",
+      }),
+    (error: unknown) =>
+      error instanceof MoneyError && error.code === "BUDGET_ORDER_INVALID",
+  );
+});
+
 test("schemaVersion reader accepts only a string field", () => {
   assert.equal(readSchemaVersion({ schemaVersion: "kasp.policy.v1" }), "kasp.policy.v1");
   assert.equal(readSchemaVersion({ schemaVersion: 1 }), undefined);
@@ -96,7 +126,20 @@ test("invalid fixture expectations match concrete schema keywords", async () => 
 
   for (const entry of manifest.fixtures) {
     const result = schema.validate(await fixture(entry.file));
-    assert.equal(result.valid, entry.expected === "valid", entry.file);
+    let moneyValid = true;
+    if (result.valid) {
+      try {
+        assertFixtureMoney(await fixture(entry.file));
+      } catch (error) {
+        assert.ok(error instanceof MoneyError, entry.file);
+        moneyValid = false;
+      }
+    }
+    assert.equal(
+      result.valid && moneyValid,
+      entry.expected === "valid",
+      entry.file,
+    );
     if (entry.expectedIssueKeyword !== undefined) {
       const keyword = entry.expectedIssueKeyword.replaceAll("_", " ");
       assert.ok(

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "kasp.policy.v1",
+  "kind": "policy",
+  "dataOrigin": "synthetic",
+  "policyId": "policy-synthetic-order",
+  "effectiveFrom": "2026-12-17T00:00:00Z",
+  "trust": {
+    "source": "user_supplied_outside_kasp",
+    "userConfirmed": true,
+    "trustedCopyStatus": "present",
+    "trustedCopySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "trustedCopyObservedAt": "2026-12-17T00:00:00Z"
+  },
+  "budgetLimits": {
+    "currency": "USDC",
+    "perCallLimit": "1.00",
+    "totalLimit": "0.50"
+  },
+  "ttlLimitSeconds": 1800,
+  "paymentSourcePolicy": {
+    "preferred": "separate_session",
+    "disallowed": ["allowance"]
+  }
+}

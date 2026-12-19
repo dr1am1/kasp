@@ -40,6 +40,22 @@ test("fixture manifest rejects duplicate paths and non-synthetic provenance", ()
     () => parseFixtureManifest({ ...base, provenance: "public", fixtures: [] }),
     /synthetic provenance/,
   );
+  assert.throws(
+    () =>
+      parseFixtureManifest({
+        ...base,
+        provenance: "synthetic",
+        fixtures: [
+          {
+            file: "valid/a.json",
+            documentKind: "policy",
+            expected: "invalid",
+            expectedMoneyError: "not a code",
+          },
+        ],
+      }),
+    /expectedMoneyError is invalid/,
+  );
 });
 
 test("all declared valid fixtures pass and invalid ones fail as expected", async () => {

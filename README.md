@@ -39,6 +39,9 @@ npm run check
 `review` and `reconcile` intentionally exit with code 2 in this skeleton.
 Unsupported input versions are not downgraded or "best-effort" parsed.
 
+D2 supplies the exact money, TTL, and routing-cost primitives in
+`src/money.ts`; see `docs/money-model.md` for the comparison boundaries.
+
 ## Version fields
 
 The package version, schema revision, locked-source revision, and per-document

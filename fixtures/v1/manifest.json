@@ -114,6 +114,18 @@
       "documentKind": "activity_page",
       "expected": "invalid",
       "expectedIssueKeyword": "maximum"
+    },
+    {
+      "file": "invalid/policy-per-call-exceeds-total.json",
+      "documentKind": "policy",
+      "expected": "invalid",
+      "expectedMoneyError": "BUDGET_ORDER_INVALID"
+    },
+    {
+      "file": "invalid/quote-routing-unknown-with-amount.json",
+      "documentKind": "service_quote",
+      "expected": "invalid",
+      "expectedIssueKeyword": "false_schema"
     }
   ]
 }
