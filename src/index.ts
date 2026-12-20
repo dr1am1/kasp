@@ -49,4 +49,26 @@ export {
   type RoutingCostStatus,
   type RoutingSummary,
 } from "./money.js";
+export {
+  RULE_IDS,
+  type BudgetComparison,
+  type ConstraintClass,
+  type DisallowedPaymentSource,
+  type DraftInput,
+  type EvidenceSource,
+  type MappingStatus,
+  type OverallStatus,
+  type PaymentSource,
+  type PolicyInput,
+  type PolicyTrustStatus,
+  type ProposedTerms,
+  type ReviewDraft,
+  type ReviewCoverage,
+  type ReviewFinding,
+  type ReviewOutcome,
+  type RuleId,
+  type Severity,
+  type TtlComparison,
+} from "./rules/types.js";
+export { reviewPolicyAndDraft } from "./rules/review.js";
 
