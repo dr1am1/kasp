@@ -52,6 +52,12 @@ export {
 export {
   RULE_IDS,
   type BudgetComparison,
+  type CapabilityAssessment,
+  type CapabilityConstraintId,
+  type CapabilityEvidence,
+  type CapabilityMatrix,
+  type CapabilitySourceRef,
+  type ConcretePaymentSource,
   type ConstraintClass,
   type DisallowedPaymentSource,
   type DraftInput,
@@ -59,6 +65,12 @@ export {
   type MappingStatus,
   type OverallStatus,
   type PaymentSource,
+  type PaymentSourceAnalysis,
+  type PaymentSourceEvidence,
+  type PaymentSourceEvidenceStatus,
+  type PaymentSourceExternalCondition,
+  type PaymentSourceExternalConditionCode,
+  type PaymentSourcePolicySummary,
   type PolicyInput,
   type PolicyTrustStatus,
   type ProposedTerms,
@@ -66,9 +78,15 @@ export {
   type ReviewCoverage,
   type ReviewFinding,
   type ReviewOutcome,
+  type ReviewOptions,
   type RuleId,
   type Severity,
   type TtlComparison,
 } from "./rules/types.js";
+export {
+  CAPABILITY_CONSTRAINT_IDS,
+} from "./rules/types.js";
 export { reviewPolicyAndDraft } from "./rules/review.js";
+export { constrainMatrix } from "./rules/capabilities.js";
+export { analyzePaymentSource } from "./rules/payment-source.js";
 

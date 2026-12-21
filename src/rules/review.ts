@@ -5,16 +5,20 @@ import {
   compareDecimals,
   compareTtl,
 } from "../money.js";
+import { constrainMatrix } from "./capabilities.js";
+import { analyzePaymentSource, paymentSourceFindings } from "./payment-source.js";
 
 import {
   RULE_IDS,
   type BudgetComparison,
+  type CapabilityMatrix,
   type DraftInput,
   type EvidenceSource,
   type OverallStatus,
   type PolicyInput,
   type ReviewDraft,
   type ReviewFinding,
+  type ReviewOptions,
   type ReviewOutcome,
   type ReviewCoverage,
   type TtlComparison,
@@ -60,7 +64,7 @@ function validateInputs(policy: PolicyInput, draft: DraftInput): void {
   if (policy.policyId.length === 0 || draft.targetVersion.length === 0) {
     throw invalidInput("policyId and targetVersion must be non-empty");
   }
-  if (policy.targetVersion.length === 0) {
+  if (policy.targetVersion !== undefined && policy.targetVersion.length === 0) {
     throw invalidInput("policy targetVersion must not be empty");
   }
   if (policy.ttlLimitSeconds <= 0 || draft.proposedTerms.ttlSeconds <= 0) {
@@ -124,7 +128,9 @@ function targetVersionFindings(
       "unknown_for_version",
       source(POLICY_SOURCE, "/targetVersion"),
       source(DRAFT_SOURCE, "/targetVersion"),
-      `Policy target ${policy.targetVersion} differs from draft target ${draft.targetVersion}.`,
+      policy.targetVersion === undefined
+        ? `Policy target version is unknown; draft target is ${draft.targetVersion}.`
+        : `Policy target ${policy.targetVersion} differs from draft target ${draft.targetVersion}.`,
     ),
   ];
 }
@@ -358,48 +364,27 @@ function ttlComparison(policy: PolicyInput, draft: DraftInput): TtlResult {
   };
 }
 
-function paymentSourceFindings(
-  policy: PolicyInput,
-  draft: DraftInput,
-): ReviewFinding[] {
-  const actual = draft.proposedTerms.paymentSource;
-  if (actual === "undetermined") {
-    return [
-      finding(
-        RULE_IDS.paymentSourceUndetermined,
-        "warning",
-        "local_only",
-        source(POLICY_SOURCE, "/paymentSourcePolicy/preferred"),
-        source(DRAFT_SOURCE, "/proposedTerms/paymentSource"),
-        "Draft payment source is undetermined; a session draft does not prove which budget will be used.",
-      ),
-    ];
-  }
-  if (policy.paymentSourcePolicy.disallowed.includes(actual)) {
-    return [
-      finding(
-        RULE_IDS.paymentSourceDisallowed,
-        "error",
-        "local_only",
-        source(POLICY_SOURCE, "/paymentSourcePolicy/disallowed"),
-        source(DRAFT_SOURCE, "/proposedTerms/paymentSource"),
-        `Draft payment source ${actual} is disallowed by the user's policy.`,
-      ),
-    ];
-  }
-  if (policy.paymentSourcePolicy.preferred !== actual) {
-    return [
-      finding(
-        RULE_IDS.paymentSourceNotPreferred,
-        "info",
-        "local_only",
-        source(POLICY_SOURCE, "/paymentSourcePolicy/preferred"),
-        source(DRAFT_SOURCE, "/proposedTerms/paymentSource"),
-        `Draft payment source ${actual} is allowed but is not the preferred ${policy.paymentSourcePolicy.preferred}.`,
-      ),
-    ];
-  }
-  return [];
+function capabilityFindings(matrix: CapabilityMatrix): ReviewFinding[] {
+  return matrix.entries
+    .filter(
+      (entry) => entry.assessmentBasis === "explicit_input_not_runtime_verified",
+    )
+    .map((entry) => {
+      const evidenceSource = {
+        sourceId: entry.sourceRef.sourceId,
+        evidencePath: entry.sourceRef.locator.startsWith("/")
+          ? entry.sourceRef.locator
+          : `/capabilityMatrix/${entry.constraintId}`,
+      };
+      return finding(
+        entry.ruleId,
+        entry.constraintClass === "unknown_for_version" ? "warning" : "info",
+        entry.constraintClass,
+        evidenceSource,
+        evidenceSource,
+        `${entry.constraintId}: ${entry.reason}`,
+      );
+    });
 }
 
 function determineOutcome(
@@ -423,9 +408,11 @@ function determineOutcome(
 
 function determineOverallStatus(
   policy: PolicyInput,
+  draft: DraftInput,
   budget: BudgetComparison,
   ttl: TtlComparison,
   findings: readonly ReviewFinding[],
+  sourceAnalysis: ReturnType<typeof analyzePaymentSource>,
 ): OverallStatus {
   if (
     budget === "indeterminate" ||
@@ -438,7 +425,17 @@ function determineOverallStatus(
   if (findings.some((item) => item.severity === "error")) {
     return "local_conflict_detected";
   }
-  if (policy.trustStatus !== "trusted_copy_present") {
+  if (
+    policy.trustStatus !== "trusted_copy_present" ||
+    policy.targetVersion === undefined ||
+    policy.targetVersion !== draft.targetVersion ||
+    draft.adapter.mappingStatus !== "verified" ||
+    draft.proposedTerms.paymentSource === "undetermined" ||
+    sourceAnalysis.evidenceStatus === "not_provided" ||
+    sourceAnalysis.evidenceStatus === "reported_unknown" ||
+    sourceAnalysis.evidenceStatus === "conflicting" ||
+    sourceAnalysis.evidenceStatus === "inconsistent_with_draft"
+  ) {
     return "indeterminate";
   }
   return "no_local_conflict_in_covered_fields";
@@ -454,17 +451,28 @@ function uniqueSorted(values: readonly string[]): string[] {
 export function reviewPolicyAndDraft(
   policy: PolicyInput,
   draft: DraftInput,
+  options: ReviewOptions = {},
 ): ReviewDraft {
   validateInputs(policy, draft);
 
   const budget = compareBudgets(policy, draft);
   const ttl = ttlComparison(policy, draft);
+  const capabilityMatrix = constrainMatrix(
+    draft.targetVersion,
+    options.capabilityEvidence,
+  );
+  const sourceAnalysis = analyzePaymentSource(
+    policy,
+    draft,
+    options.paymentSourceEvidence,
+  );
   const findings = [
     ...unverifiedPolicyFindings(policy, draft),
     ...targetVersionFindings(policy, draft),
     ...budget.findings,
     ...ttl.findings,
-    ...paymentSourceFindings(policy, draft),
+    ...paymentSourceFindings(policy, draft, sourceAnalysis),
+    ...capabilityFindings(capabilityMatrix),
     ...mappingFindings(draft),
   ].sort((left, right) =>
     left.ruleId < right.ruleId ? -1 : left.ruleId > right.ruleId ? 1 : 0,
@@ -498,16 +506,21 @@ export function reviewPolicyAndDraft(
   return Object.freeze({
     policyId: policy.policyId,
     targetVersion: draft.targetVersion,
+    baselineStatus: "unapproved_draft_not_approval_baseline" as const,
     policyTrustStatus: policy.trustStatus,
     budgetComparison: budget.comparison,
     ttlComparison: ttl.comparison,
     overallStatus: determineOverallStatus(
       policy,
+      draft,
       budget.comparison,
       ttl.comparison,
       findings,
+      sourceAnalysis,
     ),
     coverage,
+    capabilityMatrix,
+    paymentSourceAnalysis: sourceAnalysis,
     outcome: determineOutcome(
       policy.trustStatus,
       budget.comparison,

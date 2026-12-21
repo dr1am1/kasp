@@ -4,6 +4,11 @@ D3 implements a pure local review of a parsed policy against an unapproved
 draft. It does not call Passport, run `kpass`, read account state, or decide
 which budget the target runtime will actually select.
 
+D4 extends the same review with the [capability matrix](./capability-matrix.md)
+and explicit payment-source evidence analysis. D3's numerical comparison
+rules remain unchanged; the new fields can only add visibility and
+`indeterminate` states.
+
 `reviewPolicyAndDraft` performs no I/O and does not read the clock. Findings
 are sorted by `ruleId`; arrays and output are frozen so repeated calls with the
 same inputs produce the same JSON-able structure. The review never edits the
@@ -23,6 +28,10 @@ policy or draft in place.
   `unknown_for_version` means the target-version evidence is insufficient.
   D3 does not label any budget or payment-source rule `enforced`, because it
   has no runtime proof that the target rejects the operation.
+
+Payment-source evidence and the capability matrix are described separately in
+[capability-matrix.md](./capability-matrix.md). A missing source observation
+is an unknown condition, not a reason to assume a session or Allowance.
 
 ## Rule identifiers
 

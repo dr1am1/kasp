@@ -58,13 +58,25 @@ test("equal per-call, total, and TTL boundaries are within declared limits", () 
 
   assert.equal(result.budgetComparison, "within_declared_limits");
   assert.equal(result.ttlComparison, "within_declared_limit");
-  assert.equal(result.overallStatus, "no_local_conflict_in_covered_fields");
+  assert.equal(result.overallStatus, "indeterminate");
+  assert.equal(result.paymentSourceAnalysis.evidenceStatus, "not_provided");
   assert.equal(result.outcome, "completed");
   assert.deepEqual(rules(result), [
     RULE_IDS.perCallEqual,
     RULE_IDS.totalEqual,
+    RULE_IDS.paymentSourceEvidenceMissing,
   ]);
-  assert.ok(result.findings.every((item) => item.severity === "info"));
+  assert.ok(
+    result.findings
+      .filter((item) => item.ruleId !== RULE_IDS.paymentSourceEvidenceMissing)
+      .every((item) => item.severity === "info"),
+  );
+  assert.equal(
+    result.findings.find(
+      (item) => item.ruleId === RULE_IDS.paymentSourceEvidenceMissing,
+    )?.severity,
+    "warning",
+  );
 });
 
 test("draft per-call above policy is a hard local conflict", () => {

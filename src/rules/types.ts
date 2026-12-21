@@ -12,7 +12,9 @@ export type PaymentSource =
   | "other"
   | "undetermined";
 
-export type DisallowedPaymentSource = Exclude<PaymentSource, "undetermined">;
+export type ConcretePaymentSource = Exclude<PaymentSource, "undetermined">;
+
+export type DisallowedPaymentSource = ConcretePaymentSource;
 
 export type PolicyTrustStatus =
   | "trusted_copy_present"
@@ -26,6 +28,95 @@ export interface EvidenceSource {
   readonly evidencePath: string;
 }
 
+export const CAPABILITY_CONSTRAINT_IDS = Object.freeze([
+  "assetAllowlist",
+  "budget.perCallLimit",
+  "budget.totalLimit",
+  "endpointScope",
+  "paymentSource",
+  "protocolField",
+  "routingCost",
+  "taskSummary",
+  "ttl.seconds",
+] as const);
+
+export type CapabilityConstraintId =
+  (typeof CAPABILITY_CONSTRAINT_IDS)[number];
+
+export interface CapabilitySourceRef {
+  readonly sourceId: string;
+  readonly locator: string;
+}
+
+export interface CapabilityEvidence {
+  readonly constraintId: CapabilityConstraintId;
+  readonly targetVersion: string;
+  readonly constraintClass: ConstraintClass;
+  readonly reason: string;
+  readonly sourceRef: CapabilitySourceRef;
+}
+
+export interface CapabilityAssessment {
+  readonly constraintId: CapabilityConstraintId;
+  readonly targetVersion: string;
+  readonly constraintClass: ConstraintClass;
+  readonly ruleId: RuleId;
+  readonly applicability: string;
+  readonly reason: string;
+  readonly sourceRef: CapabilitySourceRef;
+  readonly assessmentBasis:
+    | "conservative_default"
+    | "explicit_input_not_runtime_verified";
+  readonly kaspCanBlock: false;
+}
+
+export interface CapabilityMatrix {
+  readonly targetVersion: string;
+  readonly entries: readonly CapabilityAssessment[];
+}
+
+export interface PaymentSourceEvidence {
+  readonly reportedSource: PaymentSource;
+  readonly observedAt: string;
+  readonly sourceRef: EvidenceSource;
+}
+
+export interface PaymentSourcePolicySummary {
+  readonly preferred: PaymentSource;
+  readonly allowed: readonly ConcretePaymentSource[];
+  readonly disallowed: readonly ConcretePaymentSource[];
+}
+
+export type PaymentSourceEvidenceStatus =
+  | "not_provided"
+  | "consistent_with_draft"
+  | "inconsistent_with_draft"
+  | "reported_unknown"
+  | "conflicting";
+
+export type PaymentSourceExternalConditionCode =
+  | "confirm_disallowed_budgets_unavailable"
+  | "confirm_other_budgets_not_used"
+  | "confirm_runtime_selection"
+  | "provide_source_evidence"
+  | "reconcile_conflicting_evidence"
+  | "reconcile_draft_evidence_mismatch";
+
+export interface PaymentSourceExternalCondition {
+  readonly code: PaymentSourceExternalConditionCode;
+  readonly message: string;
+}
+
+export interface PaymentSourceAnalysis {
+  readonly policy: PaymentSourcePolicySummary;
+  readonly draftSource: PaymentSource;
+  readonly evidenceStatus: PaymentSourceEvidenceStatus;
+  readonly reportedSource: PaymentSource;
+  readonly runtimeSource: "not_determined";
+  readonly evidence: readonly PaymentSourceEvidence[];
+  readonly externalConditions: readonly PaymentSourceExternalCondition[];
+}
+
 export interface ReviewFinding {
   readonly ruleId: RuleId;
   readonly severity: Severity;
@@ -37,7 +128,7 @@ export interface ReviewFinding {
 
 export interface PolicyInput {
   readonly policyId: string;
-  readonly targetVersion: string;
+  readonly targetVersion?: string;
   readonly trustStatus: PolicyTrustStatus;
   readonly budgetLimits: {
     readonly currency: string;
@@ -87,11 +178,14 @@ export type BudgetComparison =
 export interface ReviewDraft {
   readonly policyId: string;
   readonly targetVersion: string;
+  readonly baselineStatus: "unapproved_draft_not_approval_baseline";
   readonly policyTrustStatus: PolicyTrustStatus;
   readonly budgetComparison: BudgetComparison;
   readonly ttlComparison: TtlComparison;
   readonly overallStatus: OverallStatus;
   readonly coverage: ReviewCoverage;
+  readonly capabilityMatrix: CapabilityMatrix;
+  readonly paymentSourceAnalysis: PaymentSourceAnalysis;
   readonly outcome: ReviewOutcome;
   readonly findings: readonly ReviewFinding[];
   readonly limitations: readonly string[];
@@ -107,6 +201,11 @@ export type OverallStatus =
 export interface ReviewCoverage {
   readonly compared: readonly string[];
   readonly notModeled: readonly string[];
+}
+
+export interface ReviewOptions {
+  readonly capabilityEvidence?: readonly CapabilityEvidence[];
+  readonly paymentSourceEvidence?: readonly PaymentSourceEvidence[];
 }
 
 export const RULE_IDS = Object.freeze({
@@ -125,8 +224,16 @@ export const RULE_IDS = Object.freeze({
   paymentSourceDisallowed: "KASP-SOURCE-001",
   paymentSourceNotPreferred: "KASP-SOURCE-002",
   paymentSourceUndetermined: "KASP-SOURCE-003",
+  paymentSourceEvidenceMissing: "KASP-SOURCE-004",
+  paymentSourceEvidenceConflict: "KASP-SOURCE-005",
+  paymentSourceEvidenceMismatch: "KASP-SOURCE-006",
+  paymentSourceEvidenceUnknown: "KASP-SOURCE-007",
   draftMappingAssumed: "KASP-DRAFT-001",
   draftMappingUnknown: "KASP-DRAFT-002",
+  capabilityEnforced: "KASP-CAPABILITY-001",
+  capabilityRecordedOnly: "KASP-CAPABILITY-002",
+  capabilityLocalOnly: "KASP-CAPABILITY-003",
+  capabilityUnknownForVersion: "KASP-CAPABILITY-004",
 } as const);
 
 export type RuleId = (typeof RULE_IDS)[keyof typeof RULE_IDS];
