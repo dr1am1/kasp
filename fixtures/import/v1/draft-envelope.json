@@ -1,0 +1,43 @@
+{
+  "envelopeVersion": "kasp.import.v1",
+  "sourceKind": "kasp_neutral_json",
+  "capturedAt": "2026-12-17T00:10:00Z",
+  "target": {
+    "kind": "cli",
+    "version": "synthetic-kite-2026-12",
+    "versionSource": "synthetic"
+  },
+  "adapter": {
+    "profileId": "kasp-neutral-draft",
+    "profileVersion": "1.0.0"
+  },
+  "provenance": {
+    "sampleSource": "synthetic",
+    "sourceLabel": "fixture-draft-v1"
+  },
+  "originalDocumentVersion": "kasp.draft.v1",
+  "ignoredMetadata": {
+    "captureTool": "synthetic-fixture-writer",
+    "displayLabel": "Synthetic draft"
+  },
+  "payload": {
+    "schemaVersion": "kasp.draft.v1",
+    "kind": "draft",
+    "dataOrigin": "synthetic",
+    "sourceType": "unapproved_draft",
+    "baselineEligible": false,
+    "targetVersion": "synthetic-kite-2026-12",
+    "adapter": {
+      "adapterVersion": "0.1.0",
+      "sourceDocumentVersion": "kasp.draft.v1",
+      "mappingStatus": "assumed"
+    },
+    "proposedTerms": {
+      "currency": "USDC",
+      "perCallLimit": "0.25",
+      "totalLimit": "1.50",
+      "ttlSeconds": 1800,
+      "paymentSource": "separate_session"
+    }
+  }
+}

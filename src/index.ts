@@ -89,4 +89,51 @@ export {
 export { reviewPolicyAndDraft } from "./rules/review.js";
 export { constrainMatrix } from "./rules/capabilities.js";
 export { analyzePaymentSource } from "./rules/payment-source.js";
-
+export {
+  IGNORED_METADATA_KEYS,
+  IMPORT_ENVELOPE_VERSION,
+  IMPORT_ERROR_CODES,
+  IMPORT_LIMITS,
+  IMPORT_OUTPUT_VERSION,
+  IMPORT_SAMPLE_SOURCES,
+  IMPORT_SOURCE_KINDS,
+  IMPORT_TARGET_KINDS,
+  MAX_IMPORT_BYTES,
+  MAX_JSON_DEPTH,
+  MAX_OBJECT_FIELDS,
+  MAX_RECORDS,
+  MAX_STRING_LENGTH,
+  MAX_TOTAL_FIELDS,
+  type IgnoredMetadataKey,
+  type ImportAdapterRef,
+  type ImportCompatibility,
+  type ImportEnvelope,
+  type ImportErrorCode,
+  type ImportIssue,
+  type ImportProfile,
+  type ImportProvenance,
+  type ImportResult,
+  type ImportSampleSource,
+  type ImportSourceKind,
+  type ImportTarget,
+  type ImportTargetKind,
+  type NeutralDraftPayload,
+  type NeutralImportOutput,
+  type NeutralImportPayload,
+  type StrictJsonResult,
+} from "./io/types.js";
+export {
+  importKaspDocument,
+  parseStrictImportJson,
+  serializeNeutralImportOutput,
+} from "./io/import.js";
+export {
+  NEUTRAL_DRAFT_PROFILE,
+  NEUTRAL_DRAFT_PROFILE_ID,
+  NEUTRAL_DRAFT_PROFILE_VERSION,
+  NEUTRAL_DRAFT_SOURCE_KIND,
+  NEUTRAL_DRAFT_TARGET_KIND,
+  NEUTRAL_DRAFT_TARGET_VERSION,
+  NEUTRAL_IMPORT_PROFILES,
+  selectImportProfile,
+} from "./io/profile.js";

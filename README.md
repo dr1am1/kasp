@@ -42,6 +42,10 @@ Unsupported input versions are not downgraded or "best-effort" parsed.
 D2 supplies the exact money, TTL, and routing-cost primitives in
 `src/money.ts`; see `docs/money-model.md` for the comparison boundaries.
 
+D5 supplies a conservative, versioned import layer and a neutral JSON output
+model in `src/io/`; see `docs/import-contract.md`. It is not a verified CLI
+adapter and does not wire a new command into the CLI.
+
 ## Version fields
 
 The package version, schema revision, locked-source revision, and per-document
@@ -70,4 +74,3 @@ authenticity, delivery, or on-chain finality.
 known from the coordination plan. The review date is a planning snapshot, not
 a claim that the pages were fetched during D1. Items that require runtime or
 organizer verification are listed in `docs/runtime-assumptions.md`.
-
