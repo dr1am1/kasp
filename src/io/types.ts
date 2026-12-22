@@ -53,6 +53,8 @@ export const IMPORT_ERROR_CODES = Object.freeze([
   "MAX_RECORDS_EXCEEDED",
   "MAX_STRING_LENGTH_EXCEEDED",
   "CONTROL_CHARACTER",
+  "NON_INTEGER_NUMBER",
+  "UNSAFE_NUMBER",
   "INVALID_ENVELOPE",
   "UNKNOWN_FIELD",
   "ENVELOPE_VERSION_UNSUPPORTED",
@@ -61,9 +63,14 @@ export const IMPORT_ERROR_CODES = Object.freeze([
   "TARGET_VERSION_UNSUPPORTED",
   "TARGET_VERSION_MISMATCH",
   "ADAPTER_UNSUPPORTED",
+  "PAYLOAD_ADAPTER_UNSUPPORTED",
   "DOCUMENT_VERSION_UNSUPPORTED",
   "PAYLOAD_KIND_UNSUPPORTED",
   "PAYLOAD_SCHEMA_INVALID",
+  "MAPPING_STATUS_UNSUPPORTED",
+  "PROVENANCE_UNSUPPORTED",
+  "PROVENANCE_MISMATCH",
+  "SOURCE_LABEL_UNSUPPORTED",
 ] as const);
 export type ImportErrorCode = (typeof IMPORT_ERROR_CODES)[number];
 
@@ -159,6 +166,11 @@ export interface ImportProfile {
   readonly originalDocumentVersion: string;
   readonly payloadSchemaVersion: string;
   readonly payloadKind: string;
+  readonly payloadAdapterVersion: string;
+  readonly payloadSourceDocumentVersion: string;
+  readonly allowedSampleSources: readonly ImportSampleSource[];
+  readonly allowedSourceLabels: readonly string[];
+  readonly mappingStatusCeiling: "assumed";
   readonly requiresPayloadTargetVersion: boolean;
   readonly compatibility: ImportCompatibility;
   readonly replaceablePoints: readonly string[];

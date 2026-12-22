@@ -35,10 +35,121 @@ const MAX_METADATA_VALUE_LENGTH = 256;
 const SAFE_LABEL = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VERSION_STRING = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?$/;
 const DOCUMENT_VERSION = /^kasp\.[a-z_]+\.[a-z0-9]+$/;
-const SAFE_FIELD = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const ISO_DATE_TIME =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:Z|([+-])(\d{2}):(\d{2}))$/;
 const JSON_NUMBER = /-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/y;
+const MAX_SAFE_INTEGER_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+const KNOWN_FIELD_NAMES = new Set([
+  "adapter",
+  "adapterVersion",
+  "amount",
+  "approvedAt",
+  "artifactSha256",
+  "asset",
+  "assetId",
+  "attestation",
+  "baselineEligible",
+  "baselineType",
+  "budgetComparison",
+  "budgetLimits",
+  "captureNote",
+  "captureTool",
+  "capturedAt",
+  "chain",
+  "claimedBy",
+  "conclusion",
+  "constraintClass",
+  "constraintId",
+  "constraints",
+  "contentParsed",
+  "coverage",
+  "currency",
+  "dataOrigin",
+  "decimals",
+  "declaredScope",
+  "disallowed",
+  "displayLabel",
+  "effectiveFrom",
+  "envelopeVersion",
+  "evidencePath",
+  "evidenceSource",
+  "expectedSource",
+  "expiresAt",
+  "exportedAt",
+  "findings",
+  "generatedAt",
+  "hasNextPage",
+  "ignoredMetadata",
+  "kind",
+  "limitations",
+  "mappingStatus",
+  "message",
+  "nextCursor",
+  "note",
+  "observedAt",
+  "occurredAt",
+  "originalDocumentVersion",
+  "outcome",
+  "pageNumber",
+  "pagesProvided",
+  "paymentSource",
+  "paymentSourcePolicy",
+  "payload",
+  "perCallLimit",
+  "policyAssessment",
+  "policyId",
+  "preferred",
+  "price",
+  "profileId",
+  "profileVersion",
+  "projectVersion",
+  "proposedTerms",
+  "provider",
+  "providerCoverageClaim",
+  "provenance",
+  "quoteId",
+  "recordId",
+  "records",
+  "recordsExamined",
+  "recordsOnPage",
+  "redaction",
+  "routingCost",
+  "ruleId",
+  "sampleSource",
+  "schemaVersion",
+  "scope",
+  "serviceId",
+  "sessionId",
+  "severity",
+  "source",
+  "sourceDocumentVersion",
+  "sourceId",
+  "sourceKind",
+  "sourceLabel",
+  "sourceType",
+  "status",
+  "symbol",
+  "target",
+  "targetVersion",
+  "terms",
+  "totalLimit",
+  "totalRecords",
+  "transcribedAt",
+  "truncated",
+  "trust",
+  "trustStatus",
+  "trustedCopyObservedAt",
+  "trustedCopySha256",
+  "trustedCopyStatus",
+  "ttlLimitSeconds",
+  "ttlSeconds",
+  "userConfirmed",
+  "version",
+  "versionSource",
+  "atomicAmount",
+  "actualSource",
+]);
 
 class ImportParseFailure extends Error {
   readonly issue: ImportIssue;
@@ -75,7 +186,7 @@ function safePointer(path: string, key: string | number): string {
   const segment =
     typeof key === "number"
       ? String(key)
-      : SAFE_FIELD.test(key)
+      : KNOWN_FIELD_NAMES.has(key)
         ? key
         : "<field>";
   return `${path}/${segment}`.slice(0, 256);
@@ -89,6 +200,58 @@ function hasControlCharacter(value: string): boolean {
     }
   }
   return false;
+}
+
+function parseExactSafeInteger(raw: string, path: string): number {
+  const negative = raw.startsWith("-");
+  const unsigned = negative ? raw.slice(1) : raw;
+  const exponentIndex = unsigned.search(/[eE]/);
+  const mantissa =
+    exponentIndex === -1 ? unsigned : unsigned.slice(0, exponentIndex);
+  const exponentRaw =
+    exponentIndex === -1 ? "0" : unsigned.slice(exponentIndex + 1);
+  let exponent: bigint;
+  try {
+    exponent = BigInt(exponentRaw.replace(/^\+/, ""));
+  } catch {
+    fail("INVALID_JSON", path);
+  }
+  const dotIndex = mantissa.indexOf(".");
+  const integerPart = dotIndex === -1 ? mantissa : mantissa.slice(0, dotIndex);
+  const fractionalPart = dotIndex === -1 ? "" : mantissa.slice(dotIndex + 1);
+  let digits = `${integerPart}${fractionalPart}`.replace(/^0+/, "");
+  if (digits.length === 0) {
+    return 0;
+  }
+  const adjustment = exponent - BigInt(fractionalPart.length);
+  if (adjustment < 0n) {
+    const requiredZeros = -adjustment;
+    if (requiredZeros > BigInt(digits.length)) {
+      fail("NON_INTEGER_NUMBER", path);
+    }
+    const required = Number(requiredZeros);
+    if (!digits.endsWith("0".repeat(required))) {
+      fail("NON_INTEGER_NUMBER", path);
+    }
+    digits = digits.slice(0, digits.length - required);
+    if (digits.length === 0) {
+      digits = "0";
+    }
+  } else if (adjustment > 0n) {
+    if (adjustment > 16n || digits.length + Number(adjustment) > 16) {
+      fail("UNSAFE_NUMBER", path);
+    }
+    digits = `${digits}${"0".repeat(Number(adjustment))}`;
+  }
+  const value = BigInt(digits);
+  if (value > MAX_SAFE_INTEGER_BIGINT) {
+    fail("UNSAFE_NUMBER", path);
+  }
+  if (value === 0n) {
+    return 0;
+  }
+  const numeric = Number(value);
+  return negative ? -numeric : numeric;
 }
 
 class StrictJsonParser {
@@ -357,14 +520,10 @@ class StrictJsonParser {
     }
     const raw = match[0];
     if (raw.length > MAX_NUMBER_LENGTH) {
-      fail("INVALID_JSON", path);
-    }
-    const value = Number(raw);
-    if (!Number.isFinite(value)) {
-      fail("INVALID_JSON", path);
+      fail("UNSAFE_NUMBER", path);
     }
     this.position += raw.length;
-    return value;
+    return parseExactSafeInteger(raw, path);
   }
 
   private expectLiteral(literal: "true" | "false" | "null", path: string): void {
@@ -493,13 +652,48 @@ function checkRequiredKeys(
   return undefined;
 }
 
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) {
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    return leap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
 function isValidDateTime(value: string): boolean {
-  return (
-    value.length <= 40 &&
-    !hasControlCharacter(value) &&
-    ISO_DATE_TIME.test(value) &&
-    Number.isFinite(Date.parse(value))
-  );
+  if (value.length > 40 || hasControlCharacter(value)) {
+    return false;
+  }
+  const match = ISO_DATE_TIME.exec(value);
+  if (match === null) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (
+    !Number.isSafeInteger(year) ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return false;
+  }
+  if (match[8] !== undefined) {
+    const offsetHour = Number(match[9]);
+    const offsetMinute = Number(match[10]);
+    if (offsetHour > 23 || offsetMinute > 59) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function validateEnvelopeValue(
@@ -767,7 +961,7 @@ function resolveProfile(
 function sanitizeSchemaPath(path: string): string {
   const parts = path.split("/").slice(1);
   const safe = parts.map((part) =>
-    SAFE_FIELD.test(part) || /^[0-9]+$/.test(part) ? part : "<field>",
+    KNOWN_FIELD_NAMES.has(part) || /^[0-9]+$/.test(part) ? part : "<field>",
   );
   return (`/${safe.join("/")}` || "/").slice(0, 256);
 }
@@ -843,6 +1037,24 @@ export function importKaspDocument(
   const profile = profileResult.profile;
   const payloadRecord = envelope.payload as Record<string, unknown>;
 
+  if (!profile.allowedSourceLabels.includes(envelope.provenance.sourceLabel)) {
+    return unsupported([
+      makeIssue("SOURCE_LABEL_UNSUPPORTED", "/provenance/sourceLabel"),
+    ]);
+  }
+  if (
+    !profile.allowedSampleSources.includes(envelope.provenance.sampleSource)
+  ) {
+    return unsupported([
+      makeIssue("PROVENANCE_UNSUPPORTED", "/provenance/sampleSource"),
+    ]);
+  }
+  if (envelope.target.versionSource !== envelope.provenance.sampleSource) {
+    return unsupported([
+      makeIssue("PROVENANCE_MISMATCH", "/target/versionSource"),
+    ]);
+  }
+
   if (payloadRecord["schemaVersion"] !== profile.payloadSchemaVersion) {
     return unsupported([
       makeIssue("DOCUMENT_VERSION_UNSUPPORTED", "/payload/schemaVersion"),
@@ -851,6 +1063,15 @@ export function importKaspDocument(
   if (payloadRecord["kind"] !== profile.payloadKind) {
     return unsupported([
       makeIssue("PAYLOAD_KIND_UNSUPPORTED", "/payload/kind"),
+    ]);
+  }
+  const payloadDataOrigin = payloadRecord["dataOrigin"];
+  if (
+    payloadDataOrigin !== undefined &&
+    payloadDataOrigin !== envelope.provenance.sampleSource
+  ) {
+    return unsupported([
+      makeIssue("PROVENANCE_MISMATCH", "/payload/dataOrigin"),
     ]);
   }
   const payloadTargetVersion = payloadRecord["targetVersion"];
@@ -870,6 +1091,40 @@ export function importKaspDocument(
   ) {
     return unsupported([
       makeIssue("TARGET_VERSION_MISMATCH", "/payload/targetVersion"),
+    ]);
+  }
+
+  const payloadAdapter = payloadRecord["adapter"];
+  if (!isRecord(payloadAdapter)) {
+    return unsupported([
+      makeIssue("PAYLOAD_ADAPTER_UNSUPPORTED", "/payload/adapter"),
+    ]);
+  }
+  if (payloadAdapter["adapterVersion"] !== profile.payloadAdapterVersion) {
+    return unsupported([
+      makeIssue(
+        "PAYLOAD_ADAPTER_UNSUPPORTED",
+        "/payload/adapter/adapterVersion",
+      ),
+    ]);
+  }
+  if (
+    payloadAdapter["sourceDocumentVersion"] !==
+    profile.payloadSourceDocumentVersion
+  ) {
+    return unsupported([
+      makeIssue(
+        "DOCUMENT_VERSION_UNSUPPORTED",
+        "/payload/adapter/sourceDocumentVersion",
+      ),
+    ]);
+  }
+  if (payloadAdapter["mappingStatus"] === "verified") {
+    return unsupported([
+      makeIssue(
+        "MAPPING_STATUS_UNSUPPORTED",
+        "/payload/adapter/mappingStatus",
+      ),
     ]);
   }
 

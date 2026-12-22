@@ -13,10 +13,12 @@ The implementation lives in:
 - `fixtures/import/v1/draft-envelope.json`: a synthetic sample envelope around
   the repository's existing synthetic draft document.
 
-## Neutral envelope
+## Neutral envelope and complete importable sample
 
 The envelope version is `kasp.import.v1`. It is a KASP-neutral structure, not
-an official KASP or Passport schema.
+an official KASP or Passport schema. The following is the complete synthetic
+sample packaged at `fixtures/import/v1/draft-envelope.json`; it is an
+importable document, not an excerpt:
 
 ```json
 {
@@ -38,11 +40,28 @@ an official KASP or Passport schema.
   },
   "originalDocumentVersion": "kasp.draft.v1",
   "ignoredMetadata": {
-    "captureTool": "synthetic-fixture-writer"
+    "captureTool": "synthetic-fixture-writer",
+    "displayLabel": "Synthetic draft"
   },
   "payload": {
     "schemaVersion": "kasp.draft.v1",
-    "kind": "draft"
+    "kind": "draft",
+    "dataOrigin": "synthetic",
+    "sourceType": "unapproved_draft",
+    "baselineEligible": false,
+    "targetVersion": "synthetic-kite-2026-12",
+    "adapter": {
+      "adapterVersion": "0.1.0",
+      "sourceDocumentVersion": "kasp.draft.v1",
+      "mappingStatus": "assumed"
+    },
+    "proposedTerms": {
+      "currency": "USDC",
+      "perCallLimit": "0.25",
+      "totalLimit": "1.50",
+      "ttlSeconds": 1800,
+      "paymentSource": "separate_session"
+    }
   }
 }
 ```
@@ -62,8 +81,8 @@ The fields are required except `ignoredMetadata`:
   profile version.
 - `provenance.sampleSource`: `synthetic`, `public_source`, or
   `user_provided_redacted`.
-- `provenance.sourceLabel`: a bounded safe label (not a path or URL) naming
-  the sample.
+- `provenance.sourceLabel`: a controlled alias registered by the selected
+  profile (not a path, URL, free-form label, or secret/token).
 - `originalDocumentVersion`: the source document version, such as
   `kasp.draft.v1`.
 - `payload`: a document validated by the existing `schemas/v1/kasp.schema.json`
@@ -83,7 +102,14 @@ repository's synthetic draft fixture shape:
 - original document and payload schema: `kasp.draft.v1`;
 - payload kind: `draft`;
 - payload target version must equal the envelope target version;
+- payload `adapter.adapterVersion` is locked to `0.1.0`;
+- payload `adapter.sourceDocumentVersion` is locked to `kasp.draft.v1`;
 - compatibility label: `kasp_neutral_sample_not_runtime_verified`.
+
+The outer envelope `adapter.profileVersion` (`1.0.0`) and the payload
+`adapter.adapterVersion` (`0.1.0`) are separate version domains. A value such
+as `0.1.0` in the outer profile field, or `1.0.0`, `99.0.0`, or `v2` in the
+payload adapter field, is rejected rather than cross-matched.
 
 Selection is exact. The importer requires all of the following to match one
 registered profile and rejects otherwise:
@@ -93,32 +119,56 @@ registered profile and rejects otherwise:
 3. `adapter.profileId` and `adapter.profileVersion`;
 4. `target.kind` and `target.version`;
 5. `originalDocumentVersion`;
-6. payload `schemaVersion` and `kind`;
+6. payload `schemaVersion`, `kind`, `adapter.adapterVersion`, and
+   `adapter.sourceDocumentVersion`;
 7. payload `targetVersion` when required or present.
 
 There is no fallback, version range, best-effort parse, or downgrade. An
 unknown envelope version, source kind, target kind/version, adapter identity,
-document version, or payload kind returns
+document version, payload adapter version, or payload kind returns
 `status: "unsupported_input"` with a fixed issue code.
+
+### Mapping status, provenance, and the synthetic profile ceiling
+
+The synthetic profile is intentionally conservative:
+
+- Its mapping-status ceiling is `assumed`. Input cannot upgrade itself to
+  `verified` (`verified` is rejected with `MAPPING_STATUS_UNSUPPORTED`).
+  `assumed` stays `assumed`, and `unknown` stays `unknown`; `unknown` is never
+  upgraded to `assumed`.
+- Only `synthetic` samples are accepted by this profile. A `public_source` or
+  `user_provided_redacted` claim is rejected with `PROVENANCE_UNSUPPORTED`, so
+  a synthetic structure cannot masquerade as a public-source sample.
+- `target.versionSource`, `provenance.sampleSource`, and `payload.dataOrigin`
+  must agree. Any contradiction is rejected with `PROVENANCE_MISMATCH`.
+- `provenance.sourceLabel` must be a profile-registered alias. The built-in
+  profile currently registers only `fixture-draft-v1`; a token-looking label
+  such as `SECRET_TOKEN_123` is rejected with `SOURCE_LABEL_UNSUPPORTED` and is
+  never echoed.
 
 ### Why this profile is not a CLI compatibility claim
 
 The repository has no verified public raw `kpass`/Skills output structure that
 can be treated as a stable JSON schema. The profile is a KASP-neutral sample
 based on the synthetic draft document already in `fixtures/v1/valid/draft.json`.
-It deliberately does not claim real CLI compatibility.
+It deliberately does not claim real CLI compatibility. Only synthetic samples
+are bundled; public-source acceptance and a verified real adapter remain to be
+supplied and reviewed separately.
 
 Replaceable points for a future verified adapter:
 
 - `target.kind`, `target.version`, and `target.versionSource`;
 - `sourceKind`;
 - `adapter.profileId` and `adapter.profileVersion`;
+- payload `adapter.adapterVersion` and `sourceDocumentVersion`;
+- allowed provenance sources, controlled source-label aliases, and mapping
+  status ceiling;
 - payload field mapping and profile projection, once a public-source or
   user-provided redacted sample establishes the semantics.
 
-The `public_source` provenance value is supported for a future verified sample
-with a locked source reference, but no such real sample is bundled here.
-Dynamic samples in this repository are synthetic.
+The `public_source` enum value exists for a future verified profile/sample with
+a locked source reference. It is intentionally rejected by the current
+synthetic profile, and no public-source sample is bundled here.
 
 ## Strict input rules and bounds
 
@@ -142,6 +192,34 @@ The parser is a strict JSON parser, not a wrapper around `JSON.parse`:
 | Array items / records | 200 per array (`MAX_RECORDS`) | `MAX_RECORDS_EXCEEDED` |
 | String length | 2048 UTF-16 code units (`MAX_STRING_LENGTH`) | `MAX_STRING_LENGTH_EXCEEDED` |
 | Raw control characters | rejected while scanning strings | `CONTROL_CHARACTER` |
+
+### Numeric contract
+
+JSON numbers are converted to JavaScript `Number` only after exact integer
+validation. A numeric token must evaluate to an exact safe integer:
+
+- Fractional or distorted tokens such as `1800.00000000000001`,
+  `31536000.000000001`, or `1.5` are rejected with `NON_INTEGER_NUMBER` before
+  any rounding or `Number` conversion.
+- Integers outside the exact safe range, or huge exponents, are rejected with
+  `UNSAFE_NUMBER`.
+- Mathematically exact integer forms such as `1800.000` and `1.8e3` are
+  accepted as `1800`.
+- Schema numeric bounds still apply after parsing. For example, TTL accepts the
+  exact integer boundaries `1` and `31536000`; `0` and `31536001` are rejected
+  by payload schema validation.
+
+### Calendar and timezone contract
+
+`capturedAt` (and schema date-time fields) must be a strictly valid calendar
+date and time with an explicit timezone:
+
+- Invalid calendar dates such as `2026-02-30`, non-leap `2026-02-29`,
+  `1900-02-29`, and `2026-04-31` are rejected with `INVALID_ENVELOPE`.
+- Leap days such as `2024-02-29` and `2000-02-29` are accepted.
+- Time ranges (`00-23`, `00-59`, `00-59`) and numeric offsets are validated;
+  missing timezone, `+24:00`, `+08:60`, and out-of-range clock fields are
+  rejected.
 
 ## Unknown field policy
 
@@ -180,24 +258,30 @@ or:
 
 An issue contains only a fixed `code`, a bounded safe `path`, and optional
 `limit` / `length` numbers. It contains no raw input text, string values, key
-names, messages, snippets, file paths, or URLs. Unsafe path segments are
-replaced with `<field>`. Issues are deduplicated and sorted deterministically.
+names, messages, snippets, file paths, or URLs.
+
+Error paths are restricted to fixed known envelope/schema field names, array
+indices, and the literal `<field>` placeholder. Unknown keys—including a
+repeated key named `PRIVATE_MARKER`—and parse failures under unknown keys never
+appear in error paths. Issues are deduplicated and sorted deterministically.
 
 Fixed codes cover input syntax and bounds (`INPUT_TOO_LARGE`, `INVALID_UTF8`,
 `INVALID_JSON`, `DUPLICATE_KEY`, `MAX_DEPTH_EXCEEDED`, `MAX_FIELDS_EXCEEDED`,
-`MAX_RECORDS_EXCEEDED`, `MAX_STRING_LENGTH_EXCEEDED`, `CONTROL_CHARACTER`),
-envelope shape and selection (`INVALID_ENVELOPE`, `UNKNOWN_FIELD`,
-`ENVELOPE_VERSION_UNSUPPORTED`, `SOURCE_KIND_UNSUPPORTED`,
-`TARGET_KIND_UNSUPPORTED`, `TARGET_VERSION_UNSUPPORTED`,
-`TARGET_VERSION_MISMATCH`, `ADAPTER_UNSUPPORTED`,
-`DOCUMENT_VERSION_UNSUPPORTED`, `PAYLOAD_KIND_UNSUPPORTED`), and payload
-validation (`PAYLOAD_SCHEMA_INVALID`).
+`MAX_RECORDS_EXCEEDED`, `MAX_STRING_LENGTH_EXCEEDED`, `CONTROL_CHARACTER`,
+`NON_INTEGER_NUMBER`, `UNSAFE_NUMBER`), envelope shape and selection
+(`INVALID_ENVELOPE`, `UNKNOWN_FIELD`, `ENVELOPE_VERSION_UNSUPPORTED`,
+`SOURCE_KIND_UNSUPPORTED`, `TARGET_KIND_UNSUPPORTED`,
+`TARGET_VERSION_UNSUPPORTED`, `TARGET_VERSION_MISMATCH`, `ADAPTER_UNSUPPORTED`,
+`PAYLOAD_ADAPTER_UNSUPPORTED`, `DOCUMENT_VERSION_UNSUPPORTED`,
+`PAYLOAD_KIND_UNSUPPORTED`, `MAPPING_STATUS_UNSUPPORTED`,
+`PROVENANCE_UNSUPPORTED`, `PROVENANCE_MISMATCH`, `SOURCE_LABEL_UNSUPPORTED`),
+and payload validation (`PAYLOAD_SCHEMA_INVALID`).
 
 Envelope metadata that reaches output is restricted to bounded safe
-identifiers and enums. Malicious text, control characters, path/URL/credential
-shapes, and injection strings are rejected where schema rules apply and are
-never echoed in error results. Paths and URLs are data only; they are never
-dereferenced.
+identifiers, controlled aliases, and enums. Malicious text, control characters,
+path/URL/credential shapes, and injection strings are rejected where schema
+rules apply and are never echoed in error results. Paths and URLs are data
+only; they are never dereferenced.
 
 ## Neutral JSON output
 
@@ -236,4 +320,6 @@ mutated.
 - No `kasp.review.v1` report projection, Markdown output, or exit-code mapping
   (D6).
 - No real CLI/Skills adapter, sample fetch, or runtime compatibility claim.
+- No public-source sample acceptance or validation yet; only the synthetic
+  KASP-neutral profile is bundled.
 - No account, Passport, chain, or network verification.

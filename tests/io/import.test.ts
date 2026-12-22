@@ -28,8 +28,15 @@ import {
   type ImportEnvelope,
   type ImportIssue,
   type ImportResult,
+  type NeutralImportOutput,
   type StrictJsonResult,
 } from "../../src/io/types.js";
+import { reviewPolicyAndDraft } from "../../src/rules/review.js";
+import {
+  RULE_IDS,
+  type DraftInput,
+  type PolicyInput,
+} from "../../src/rules/types.js";
 import { loadSchemaBundle, type SchemaBundle } from "../../src/schema.js";
 
 const packageRoot = findPackageRoot();
@@ -172,6 +179,13 @@ test("rejects every version, adapter, target, and payload mismatch", async () =>
       code: "ADAPTER_UNSUPPORTED",
     },
     {
+      name: "outer profile version confused with payload adapter version",
+      mutate: (value) => {
+        value["adapter"].profileVersion = "0.1.0";
+      },
+      code: "ADAPTER_UNSUPPORTED",
+    },
+    {
       name: "original document version",
       mutate: (value) => {
         value["originalDocumentVersion"] = "kasp.draft.v2";
@@ -206,6 +220,27 @@ test("rejects every version, adapter, target, and payload mismatch", async () =>
       },
       code: "TARGET_VERSION_MISMATCH",
     },
+    {
+      name: "payload adapter version 99.0.0",
+      mutate: (value) => {
+        value["payload"].adapter.adapterVersion = "99.0.0";
+      },
+      code: "PAYLOAD_ADAPTER_UNSUPPORTED",
+    },
+    {
+      name: "payload adapter version v2",
+      mutate: (value) => {
+        value["payload"].adapter.adapterVersion = "v2";
+      },
+      code: "PAYLOAD_ADAPTER_UNSUPPORTED",
+    },
+    {
+      name: "payload source document version",
+      mutate: (value) => {
+        value["payload"].adapter.sourceDocumentVersion = "kasp.draft.v2";
+      },
+      code: "DOCUMENT_VERSION_UNSUPPORTED",
+    },
   ];
 
   for (const entry of cases) {
@@ -217,6 +252,272 @@ test("rejects every version, adapter, target, and payload mismatch", async () =>
       issueCodes(result).includes(entry.code),
       `${entry.name}: ${issueCodes(result).join(",")}`,
     );
+  }
+});
+
+test("synthetic provenance is consistent and cannot masquerade as public_source", async () => {
+  const cases: Array<{
+    name: string;
+    mutate: (value: Record<string, any>) => void;
+    code: string;
+  }> = [
+    {
+      name: "target version claims public source",
+      mutate: (value) => {
+        value["target"].versionSource = "public_source";
+      },
+      code: "PROVENANCE_MISMATCH",
+    },
+    {
+      name: "payload data origin claims public source",
+      mutate: (value) => {
+        value["payload"].dataOrigin = "public_source";
+      },
+      code: "PROVENANCE_MISMATCH",
+    },
+    {
+      name: "payload data origin is derived",
+      mutate: (value) => {
+        value["payload"].dataOrigin = "derived";
+      },
+      code: "PROVENANCE_MISMATCH",
+    },
+    {
+      name: "all fields claim public source",
+      mutate: (value) => {
+        value["target"].versionSource = "public_source";
+        value["provenance"].sampleSource = "public_source";
+        value["payload"].dataOrigin = "public_source";
+      },
+      code: "PROVENANCE_UNSUPPORTED",
+    },
+    {
+      name: "all fields claim user provided redacted",
+      mutate: (value) => {
+        value["target"].versionSource = "user_provided_redacted";
+        value["provenance"].sampleSource = "user_provided_redacted";
+        value["payload"].dataOrigin = "user_provided_redacted";
+      },
+      code: "PROVENANCE_UNSUPPORTED",
+    },
+  ];
+
+  for (const entry of cases) {
+    const value = await fixtureEnvelope();
+    entry.mutate(value);
+    const result = await importValue(value);
+    assert.equal(result.status, "unsupported_input", entry.name);
+    assert.ok(
+      issueCodes(result).includes(entry.code),
+      `${entry.name}: ${issueCodes(result).join(",")}`,
+    );
+  }
+});
+
+function draftInputFrom(output: NeutralImportOutput): DraftInput {
+  return {
+    sourceType: output.payload.sourceType,
+    baselineEligible: output.payload.baselineEligible,
+    targetVersion: output.payload.targetVersion,
+    adapter: { ...output.payload.adapter },
+    proposedTerms: { ...output.payload.proposedTerms },
+  };
+}
+
+function syntheticPolicy(): PolicyInput {
+  return {
+    policyId: "policy-d5-d3-joint-regression",
+    targetVersion: NEUTRAL_DRAFT_TARGET_VERSION,
+    trustStatus: "trusted_copy_present",
+    budgetLimits: {
+      currency: "USDC",
+      perCallLimit: "0.25",
+      totalLimit: "2.00",
+    },
+    ttlLimitSeconds: 3600,
+    paymentSourcePolicy: {
+      preferred: "separate_session",
+      disallowed: ["allowance"],
+    },
+  };
+}
+
+test("synthetic mapping status never exceeds assumed and stays compatible with D3", async () => {
+  const verified = await fixtureEnvelope();
+  verified["payload"].adapter.mappingStatus = "verified";
+  const verifiedResult = await importValue(verified);
+  assert.equal(verifiedResult.status, "unsupported_input");
+  assert.deepEqual(issueCodes(verifiedResult), ["MAPPING_STATUS_UNSUPPORTED"]);
+
+  const assumed = await fixtureEnvelope();
+  assumed["payload"].adapter.mappingStatus = "assumed";
+  const assumedResult = await importValue(assumed);
+  assert.equal(assumedResult.status, "imported");
+  if (assumedResult.status !== "imported") return;
+  assert.equal(assumedResult.output.payload.adapter.mappingStatus, "assumed");
+  const assumedReview = reviewPolicyAndDraft(
+    syntheticPolicy(),
+    draftInputFrom(assumedResult.output),
+  );
+  assert.ok(
+    assumedReview.findings.some(
+      (item) => item.ruleId === RULE_IDS.draftMappingAssumed,
+    ),
+  );
+  assert.equal(
+    assumedReview.findings.some(
+      (item) => item.ruleId === RULE_IDS.draftMappingUnknown,
+    ),
+    false,
+  );
+
+  const unknown = await fixtureEnvelope();
+  unknown["payload"].adapter.mappingStatus = "unknown";
+  const unknownResult = await importValue(unknown);
+  assert.equal(unknownResult.status, "imported");
+  if (unknownResult.status !== "imported") return;
+  assert.equal(unknownResult.output.payload.adapter.mappingStatus, "unknown");
+  const unknownReview = reviewPolicyAndDraft(
+    syntheticPolicy(),
+    draftInputFrom(unknownResult.output),
+  );
+  assert.ok(
+    unknownReview.findings.some(
+      (item) => item.ruleId === RULE_IDS.draftMappingUnknown,
+    ),
+  );
+  assert.equal(
+    unknownReview.findings.some(
+      (item) => item.ruleId === RULE_IDS.draftMappingAssumed,
+    ),
+    false,
+  );
+});
+
+test("error paths never echo unknown keys or unapproved source labels", async () => {
+  const raw = await fixtureText();
+  const duplicateRaw = raw.replace(
+    '"envelopeVersion": "kasp.import.v1",',
+    '"envelopeVersion": "kasp.import.v1",\n  "PRIVATE_MARKER": 1,\n  "PRIVATE_MARKER": 2,',
+  );
+  assert.notEqual(duplicateRaw, raw);
+  const duplicateResult = parseStrictImportJson(duplicateRaw);
+  assert.deepEqual(issueCodes(duplicateResult), ["DUPLICATE_KEY"]);
+  assert.equal(serialized(duplicateResult).includes("PRIVATE_MARKER"), false);
+
+  const parseFailure = parseStrictImportJson('{"PRIVATE_MARKER": [}');
+  assert.deepEqual(issueCodes(parseFailure), ["INVALID_JSON"]);
+  assert.equal(serialized(parseFailure).includes("PRIVATE_MARKER"), false);
+
+  const nestedFailure = parseStrictImportJson(
+    '{"payload": {"PRIVATE_MARKER": tru}}',
+  );
+  assert.deepEqual(issueCodes(nestedFailure), ["INVALID_JSON"]);
+  assert.equal(serialized(nestedFailure).includes("PRIVATE_MARKER"), false);
+
+  const unknownTop = await fixtureEnvelope();
+  unknownTop["PRIVATE_MARKER"] = true;
+  const unknownTopResult = await importValue(unknownTop);
+  assert.deepEqual(issueCodes(unknownTopResult), ["UNKNOWN_FIELD"]);
+  assert.equal(serialized(unknownTopResult).includes("PRIVATE_MARKER"), false);
+
+  const unknownPayload = await fixtureEnvelope();
+  unknownPayload["payload"]["PRIVATE_MARKER"] = "SECRET_TOKEN_123";
+  const unknownPayloadResult = await importValue(unknownPayload);
+  assert.ok(issueCodes(unknownPayloadResult).includes("UNKNOWN_FIELD"));
+  assert.equal(
+    serialized(unknownPayloadResult).includes("PRIVATE_MARKER"),
+    false,
+  );
+  assert.equal(
+    serialized(unknownPayloadResult).includes("SECRET_TOKEN_123"),
+    false,
+  );
+
+  const badAlias = await fixtureEnvelope();
+  badAlias["provenance"].sourceLabel = "SECRET_TOKEN_123";
+  const badAliasResult = await importValue(badAlias);
+  assert.deepEqual(issueCodes(badAliasResult), ["SOURCE_LABEL_UNSUPPORTED"]);
+  assert.equal(serialized(badAliasResult).includes("SECRET_TOKEN_123"), false);
+});
+
+test("JSON numbers must be exact safe integers before Number conversion", async () => {
+  const raw = await fixtureText();
+  for (const token of ["1800.00000000000001", "31536000.000000001", "1800.5"]) {
+    const mutated = raw.replace(`"ttlSeconds": 1800`, `"ttlSeconds": ${token}`);
+    assert.notEqual(mutated, raw);
+    const result = await importKaspDocument(mutated, await schema());
+    assert.equal(result.status, "unsupported_input", token);
+    assert.ok(
+      issueCodes(result).includes("NON_INTEGER_NUMBER"),
+      `${token}: ${issueCodes(result).join(",")}`,
+    );
+    assert.equal(serialized(result).includes(token), false);
+  }
+
+  assert.deepEqual(issueCodes(parseStrictImportJson("1.5")), [
+    "NON_INTEGER_NUMBER",
+  ]);
+  assert.deepEqual(issueCodes(parseStrictImportJson("1e400")), [
+    "UNSAFE_NUMBER",
+  ]);
+  assert.deepEqual(
+    issueCodes(parseStrictImportJson("9007199254740992")),
+    ["UNSAFE_NUMBER"],
+  );
+  const exactDecimal = parseStrictImportJson("1800.000");
+  assert.equal(exactDecimal.status, "ok");
+  if (exactDecimal.status === "ok") assert.equal(exactDecimal.value, 1800);
+  const exponent = parseStrictImportJson("1.8e3");
+  assert.equal(exponent.status, "ok");
+  if (exponent.status === "ok") assert.equal(exponent.value, 1800);
+
+  for (const boundary of [1, 31536000]) {
+    const value = await fixtureEnvelope();
+    value["payload"].proposedTerms.ttlSeconds = boundary;
+    assert.equal((await importValue(value)).status, "imported");
+  }
+  for (const boundary of [0, 31536001]) {
+    const value = await fixtureEnvelope();
+    value["payload"].proposedTerms.ttlSeconds = boundary;
+    const result = await importValue(value);
+    assert.equal(result.status, "unsupported_input", String(boundary));
+    assert.ok(issueCodes(result).includes("PAYLOAD_SCHEMA_INVALID"));
+  }
+});
+
+test("capturedAt uses strict calendar and timezone validation", async () => {
+  for (const valid of [
+    "2024-02-29T00:00:00Z",
+    "2000-02-29T23:59:59+08:00",
+    "2026-12-17T00:10:00-05:30",
+  ]) {
+    const value = await fixtureEnvelope();
+    value["capturedAt"] = valid;
+    const result = await importValue(value);
+    assert.equal(result.status, "imported", valid);
+    if (result.status === "imported") {
+      assert.equal(result.output.capturedAt, valid);
+    }
+  }
+
+  for (const invalid of [
+    "2026-02-30T00:00:00Z",
+    "2026-02-29T00:00:00Z",
+    "1900-02-29T00:00:00Z",
+    "2026-04-31T00:00:00Z",
+    "2026-12-17T24:00:00Z",
+    "2026-12-17T00:60:00Z",
+    "2026-12-17T00:10:60Z",
+    "2026-12-17T00:10:00+24:00",
+    "2026-12-17T00:10:00+08:60",
+    "2026-12-17T00:10:00",
+  ]) {
+    const value = await fixtureEnvelope();
+    value["capturedAt"] = invalid;
+    const result = await importValue(value);
+    assert.equal(result.status, "unsupported_input", invalid);
+    assert.ok(issueCodes(result).includes("INVALID_ENVELOPE"), invalid);
   }
 });
 
