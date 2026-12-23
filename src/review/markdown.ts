@@ -50,6 +50,11 @@ function renderReviewMarkdown(model: ReviewOutputBase): string {
   push(
     "- Authorization: not granted; no approval parameters, payment execution, or shell commands are produced.",
   );
+  if (model.findingsOmitted > 0) {
+    push(
+      `- Findings omitted by projection: ${text(String(model.findingsOmitted), 32)} (errors are preserved first)`,
+    );
+  }
 
   if (!push()) return finish(lines, truncated);
 

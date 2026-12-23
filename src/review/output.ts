@@ -133,6 +133,7 @@ export interface ReviewOutput {
   readonly overallStatus: OverallStatus;
   readonly ttlComparison: TtlComparison;
   readonly coverage: ReviewCoverage;
+  readonly findingsOmitted: number;
   readonly capabilities: readonly ReviewCapabilityProjection[];
   readonly paymentSource: ReviewPaymentSourceProjection;
   readonly report: KaspReviewReport;
@@ -599,6 +600,7 @@ function buildOutput(review: ReviewDraft, options: ReviewOutputOptions): ReviewO
     overallStatus: review.overallStatus,
     ttlComparison: review.ttlComparison,
     coverage,
+    findingsOmitted: sanitizedFindings.omitted,
     capabilities,
     paymentSource: sanitizePaymentSource(review.paymentSourceAnalysis),
     report,

@@ -690,6 +690,72 @@ test("truncated findings preserve errors and report the omitted count", async ()
   assert.equal((await schema()).validate(report).valid, true);
 });
 
+test("joint findings and Markdown byte bounds keep the omitted count visible", async () => {
+  const { input, review } = await projectedFixture();
+  const baseFinding = review.findings[0];
+  assert.ok(baseFinding !== undefined);
+  const wideMessage = "😀".repeat(512);
+  const infoFindings: ReviewFinding[] = Array.from(
+    { length: 80 },
+    () => ({
+      ...baseFinding,
+      ruleId: RULE_IDS.perCallBelowPolicy,
+      severity: "info",
+      expectedSource: {
+        sourceId: "policy",
+        evidencePath: "/budgetLimits/perCallLimit",
+      },
+      actualSource: {
+        sourceId: "draft",
+        evidencePath: "/proposedTerms/perCallLimit",
+      },
+      message: wideMessage,
+    }),
+  );
+  const errorFinding: ReviewFinding = {
+    ...baseFinding,
+    ruleId: RULE_IDS.ttlExceeded,
+    severity: "error",
+    constraintClass: "local_only",
+    expectedSource: {
+      sourceId: "policy",
+      evidencePath: "/ttlLimitSeconds",
+    },
+    actualSource: {
+      sourceId: "draft",
+      evidencePath: "/proposedTerms/ttlSeconds",
+    },
+    message: "unique-error-kept",
+  };
+  const output = projectReviewOutput(
+    { ...review, findings: [...infoFindings, errorFinding] },
+    input.outputOptions,
+  );
+  const report = output.report;
+  const json = serializeReviewJson(output);
+  const markdown = serializeReviewMarkdown(output);
+  const truncationNote =
+    "Findings were truncated: 17 omitted; errors are preserved first.";
+
+  assert.equal(output.findingsOmitted, 17);
+  assert.equal(report.findings.length, 64);
+  assert.equal(report.findings[0]?.severity, "error");
+  assert.ok(
+    report.findings.some((finding) => finding.message === "unique-error-kept"),
+  );
+  assert.ok(report.limitations.includes(truncationNote));
+  assert.ok(json.includes(truncationNote));
+  assert.ok(markdown.includes("Findings omitted by projection: 17"));
+  assert.ok(markdown.includes("unique\\-error\\-kept"));
+  assert.ok(
+    markdown.includes(
+      "[Report truncated to the KASP Markdown length limit.]",
+    ),
+  );
+  assert.ok(Buffer.byteLength(markdown, "utf8") <= MAX_MARKDOWN_BYTES);
+  assert.equal((await schema()).validate(report).valid, true);
+});
+
 test("length limits and deterministic truncation bound every array and field", async () => {
   const { input, review } = await projectedFixture();
   const baseFinding = review.findings[0];

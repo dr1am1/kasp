@@ -90,7 +90,9 @@ newline. Arrays are canonicalized as follows before serialization:
   rule ID, severity, constraint class, expected source ID/path, actual source
   ID/path, and message so a limit cannot silently drop errors. At most 64
   entries are emitted. If findings are omitted, both JSON and Markdown include
-  a fixed limitation with the omitted count.
+  a fixed limitation with the omitted count. The Markdown header also carries
+  the omitted count, so it stays visible when the 128 KiB byte cap truncates
+  later sections.
 - `constraints`: sorted by constraint ID, then class, target version, source
   ID, and evidence path; at most 64 entries.
 - `capabilities`: sorted by constraint ID and the remaining projection fields;
@@ -161,8 +163,9 @@ text/URL/ANSI/bidi/path/credential negatives, the end-to-end path from
 `reviewPolicyAndDraft` for external capability evidence and bad locators,
 full-report consistency for unverified and indeterminate budget comparisons,
 errors-first findings truncation with an omitted-count note, length limits
-and truncation, and the absence of network, clock, randomness, shell, or
-credential-path references in the projection source.
+and truncation, the joint findings-count and Markdown byte-cap boundary, and
+the absence of network, clock, randomness, shell, or credential-path
+references in the projection source.
 
 These fixtures demonstrate KASP's own neutral review-report projection. They
 do not claim compatibility with an official Kite CLI/Skills JSON format, and
