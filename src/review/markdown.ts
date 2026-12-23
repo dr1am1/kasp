@@ -2,6 +2,7 @@ import {
   MAX_DISPLAY_TEXT,
   MAX_LIMITATION_TEXT,
   MAX_MARKDOWN_BYTES,
+  sanitizeMarkdownEvidencePath,
   sanitizeMarkdownText,
 } from "./sanitize.js";
 import type { ReviewOutputBase } from "./output.js";
@@ -43,7 +44,7 @@ function renderReviewMarkdown(model: ReviewOutputBase): string {
     `- Baseline: ${text(model.baselineStatus, 64)} (imported draft, not an approval)`,
   );
   push(`- Outcome: ${text(model.outcome, 64)}`);
-  push(`- Budget comparison: ${text(model.budgetComparison, 64)}`);
+  push(`- Budget comparison: ${text(model.report.budgetComparison, 64)}`);
   push(`- TTL comparison: ${text(model.ttlComparison, 64)}`);
   push(`- Overall status: ${text(model.overallStatus, 64)}`);
   push(
@@ -84,9 +85,9 @@ function renderReviewMarkdown(model: ReviewOutputBase): string {
     if (!push(heading)) break;
     if (
       !push(
-        `  - Expected: ${text(finding.expectedSource.sourceId, 128)} ${text(
+        `  - Expected: ${text(finding.expectedSource.sourceId, 128)} ${sanitizeMarkdownEvidencePath(
           finding.expectedSource.evidencePath,
-          256,
+          "/unknown",
         )}`,
       )
     ) {
@@ -94,9 +95,9 @@ function renderReviewMarkdown(model: ReviewOutputBase): string {
     }
     if (
       !push(
-        `  - Actual: ${text(finding.actualSource.sourceId, 128)} ${text(
+        `  - Actual: ${text(finding.actualSource.sourceId, 128)} ${sanitizeMarkdownEvidencePath(
           finding.actualSource.evidencePath,
-          256,
+          "/unknown",
         )}`,
       )
     ) {

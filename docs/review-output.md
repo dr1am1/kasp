@@ -75,7 +75,9 @@ policy trust is not `trusted_copy_present`, `budgetComparison` is not
 D3 can produce `within_declared_limits` with an unverified policy and can
 produce `indeterminate` for failed comparisons. The projection therefore keeps
 the D3 value in `ReviewOutput.budgetComparison` but reports `not_evaluated` in
-the schema JSON, adding a limitation explaining the downgrade. No D3 rule is
+the schema JSON, adding a limitation explaining the downgrade. Markdown reads
+the same safe `report.budgetComparison` value, so it never displays an
+unverified or indeterminate comparison as within limits. No D3 rule is
 rewritten, and an unverified or indeterminate comparison is never upgraded.
 
 ## Deterministic ordering and bounds
@@ -108,17 +110,24 @@ Both JSON text fields and Markdown use the shared sanitizer in
 `src/review/sanitize.ts`. Before output, untrusted display text is stripped of
 ANSI escapes, C0/C1 and Unicode format/control/bidirectional characters,
 script/style blocks, HTML tags, Markdown link syntax, URLs, absolute Windows,
-UNC, and common POSIX paths, credential/token header shapes, long token-like
-hex strings, and email addresses. Long strings are bounded before and after
+UNC, common POSIX paths, and general multi-segment POSIX absolute paths such
+as `/custom/file.txt`, credential/token header shapes, long token-like hex
+strings, and email addresses. Long strings are bounded before and after
 redaction. Markdown additionally HTML-escapes and backslash-escapes Markdown
 special characters, so no active links or raw markup are produced.
 
 The report uses only fixed KASP fields and sanitized values. It does not emit
 raw task text, query URLs, credential values, absolute filesystem paths, or
-arbitrary payloads. Evidence paths are constrained to JSON-pointer-like
-leading-slash strings with path-hostile characters replaced, and are not
-resolved against the filesystem. Invalid timestamp/origin errors return fixed
-messages without echoing the rejected input.
+arbitrary payloads. Controlled `evidencePath` fields use an explicit JSON
+Pointer policy: only known KASP root segments (for example `budgetLimits`,
+`proposedTerms`, `adapter`, `capabilityMatrix`, and `reportedSource`) with
+safe bounded segments are accepted; other values fall back to a fixed pointer
+or `/unknown`. They are not filesystem paths and are never resolved against the
+filesystem. Natural-language mentions of command-like words are not treated as
+executable instructions: KASP generates no shell command, and the report only
+guarantees display-safe, bounded, redacted field values. Invalid
+timestamp/origin errors return fixed messages without echoing the rejected
+input.
 
 ## Fixtures and verification boundary
 

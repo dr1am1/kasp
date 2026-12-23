@@ -79,7 +79,7 @@ function assertSafeOutputText(text: string): void {
   assert.doesNotMatch(withoutLayout, /[\u001B\u009B]/u);
   assert.doesNotMatch(withoutLayout, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
   assert.doesNotMatch(text, /(?:https?|ftp|file):\/\/|www\./iu);
-  assert.doesNotMatch(text, /(?:[A-Za-z]:\\|\\\\[^\s\\]+\\|\/(?:Users|home|root|tmp|var|etc|opt|mnt|proc|sys|dev|srv|data|app|workspace|private|Volumes)\/)/u);
+  assert.doesNotMatch(text, /(?:[A-Za-z]:[\\/]|\\\\[^\s\\]+\\|\/(?:Users|home|root|tmp|var|etc|opt|mnt|proc|sys|dev|srv|data|app|workspace|private|Volumes)\/)/u);
   assert.doesNotMatch(text, /\bBearer\s+/iu);
   assert.doesNotMatch(text, /<script\b|<\/script>/iu);
   assert.doesNotMatch(text, /\]\(/u);
@@ -318,6 +318,16 @@ test("unverified policy and indeterminate comparisons stay schema-valid and cons
     "completed_with_unverified_policy",
   );
   assert.ok(
+    projectedUnverified.markdown
+      .split("\n")
+      .includes("- Budget comparison: not\\_evaluated"),
+  );
+  assert.ok(
+    !projectedUnverified.markdown
+      .split("\n")
+      .includes("- Budget comparison: within\\_declared\\_limits"),
+  );
+  assert.ok(
     projectedUnverified.report.limitations.some((entry) =>
       entry.includes("reports budgetComparison as not_evaluated"),
     ),
@@ -338,6 +348,11 @@ test("unverified policy and indeterminate comparisons stay schema-valid and cons
   assert.equal(projectedIndeterminate.budgetComparison, "indeterminate");
   assert.equal(projectedIndeterminate.report.budgetComparison, "not_evaluated");
   assert.ok(
+    projectedIndeterminate.markdown
+      .split("\n")
+      .includes("- Budget comparison: not\\_evaluated"),
+  );
+  assert.ok(
     projectedIndeterminate.report.limitations.some((entry) =>
       entry.includes("Budget comparison was indeterminate"),
     ),
@@ -353,6 +368,8 @@ test("malicious display text is redacted or escaped and never echoed raw", async
   const evil =
     " \u001B[31m\u202E https://evil.example/path?token=1 " +
     "C:\\Users\\alice\\secret.txt /home/alice/.env " +
+    "/custom/MARKER.txt D:/custom/WINMARKER.txt " +
+    "\\\\fileserver\\share\\UNCMARKER.txt " +
     "Authorization: Bearer abc.def.ghi " +
     "<script>alert(1)</script> [click](https://evil.example) " +
     "A".repeat(4096);
@@ -410,6 +427,10 @@ test("malicious display text is redacted or escaped and never echoed raw", async
     /Authorization\s*:\s*(?:Bearer|Basic|Token)/iu,
   );
   assert.doesNotMatch(json + markdown, /evil\.example|abc\.def\.ghi|alice|alert\(1\)/u);
+  assert.doesNotMatch(
+    json + markdown,
+    /MARKER|fileserver|custom\/MARKER|D:\//u,
+  );
   assert.match(json + markdown, /redacted-url/u);
   assert.match(json + markdown, /redacted-path/u);
   assert.match(json + markdown, /redacted-credential/u);
@@ -433,6 +454,64 @@ test("malicious display text is redacted or escaped and never echoed raw", async
       (entry) => Array.from(entry).length <= MAX_LIMITATION_TEXT,
     ),
   );
+});
+
+test("general POSIX/Windows/UNC paths are redacted while controlled JSON pointers remain explicit", async () => {
+  const { input, review, output } = await projectedFixture();
+  const baseFinding = review.findings[0];
+  const baseCapability = review.capabilityMatrix.entries[0];
+  assert.ok(baseFinding !== undefined);
+  assert.ok(baseCapability !== undefined);
+
+  const normalReport = JSON.parse(serializeReviewJson(output)) as KaspReviewReport;
+  assert.ok(
+    normalReport.findings.some(
+      (entry) =>
+        entry.expectedSource.evidencePath === "/budgetLimits/totalLimit" &&
+        entry.actualSource.evidencePath === "/proposedTerms/totalLimit",
+    ),
+  );
+  assert.ok(
+    normalReport.constraints.some(
+      (entry) =>
+        entry.evidenceSource.evidencePath === "/capabilityMatrix/assetAllowlist",
+    ),
+  );
+  assert.ok(output.markdown.includes("/budgetLimits/totalLimit"));
+  assert.ok(output.markdown.includes("/proposedTerms/totalLimit"));
+
+  const injectedPath = "/custom/MARKER.txt";
+  const injectedReview: ReviewDraft = {
+    ...review,
+    findings: [
+      {
+        ...baseFinding,
+        message: `reason ${injectedPath} C:/Users/alice/WINMARKER.txt \\\\fileserver\\share\\UNCMARKER.txt`,
+        expectedSource: {
+          ...baseFinding.expectedSource,
+          evidencePath: injectedPath,
+        },
+      },
+    ],
+    capabilityMatrix: {
+      ...review.capabilityMatrix,
+      entries: [
+        {
+          ...baseCapability,
+          reason: `reason ${injectedPath} D:/custom/WINMARKER.txt \\\\fileserver\\share\\UNCMARKER.txt`,
+        },
+      ],
+    },
+  };
+  const injected = projectReviewOutput(injectedReview, input.outputOptions);
+  const json = serializeReviewJson(injected);
+  const markdown = serializeReviewMarkdown(injected);
+
+  assert.doesNotMatch(json + markdown, /MARKER|fileserver|alice|custom\//u);
+  assert.match(json + markdown, /redacted-path/u);
+  assert.equal(injected.report.findings[0]?.expectedSource.evidencePath, "/unknown");
+  assert.ok(injected.markdown.includes("- Expected: policy /unknown"));
+  assert.equal((await schema()).validate(injected.report).valid, true);
 });
 
 test("length limits and deterministic truncation bound every array and field", async () => {

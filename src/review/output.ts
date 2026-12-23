@@ -17,6 +17,7 @@ import { renderReviewMarkdown } from "./markdown.js";
 import {
   MAX_DISPLAY_TEXT,
   MAX_LIMITATION_TEXT,
+  sanitizeEvidencePath,
   sanitizePlainText,
 } from "./sanitize.js";
 
@@ -196,16 +197,6 @@ function sanitizeIdentifier(value: unknown, fallback: string): string {
     return fallback;
   }
   return text.slice(0, 128);
-}
-
-function sanitizeEvidencePath(value: unknown, fallback: string): string {
-  const text = sanitizePlainText(value, 512)
-    .replace(/[^A-Za-z0-9._~:/@%+\-]+/gu, "-")
-    .replace(/-+/gu, "-");
-  if (text.startsWith("/") && text.length > 1 && !text.includes("//")) {
-    return text.slice(0, 256);
-  }
-  return fallback;
 }
 
 function sanitizeTargetVersion(value: unknown): string {

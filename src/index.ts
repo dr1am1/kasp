@@ -163,6 +163,8 @@ export {
   MAX_LIMITATION_TEXT,
   MAX_MARKDOWN_BYTES,
   escapeMarkdown,
+  sanitizeEvidencePath,
+  sanitizeMarkdownEvidencePath,
   sanitizeMarkdownText,
   sanitizePlainText,
 } from "./review/sanitize.js";
