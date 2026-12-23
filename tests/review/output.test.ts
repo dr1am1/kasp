@@ -317,15 +317,24 @@ test("unverified policy and indeterminate comparisons stay schema-valid and cons
     projectedUnverified.report.outcome,
     "completed_with_unverified_policy",
   );
+  const unverifiedJson = serializeReviewJson(projectedUnverified);
+  const unverifiedMarkdown = serializeReviewMarkdown(projectedUnverified);
+  assert.equal(unverifiedJson.includes("within_declared_limits"), false);
+  assert.equal(
+    unverifiedMarkdown.includes("within\\_declared\\_limits"),
+    false,
+  );
+  assert.match(unverifiedJson, /"budgetComparison": "not_evaluated"/u);
+  assert.match(unverifiedJson, /budget comparison: not_evaluated/u);
   assert.ok(
-    projectedUnverified.markdown
-      .split("\n")
-      .includes("- Budget comparison: not\\_evaluated"),
+    unverifiedMarkdown.includes("- Budget comparison: not\\_evaluated"),
   );
   assert.ok(
-    !projectedUnverified.markdown
-      .split("\n")
-      .includes("- Budget comparison: within\\_declared\\_limits"),
+    projectedUnverified.report.limitations.some(
+      (entry) =>
+        entry.includes("Overall status:") &&
+        entry.includes("budget comparison: not_evaluated"),
+    ),
   );
   assert.ok(
     projectedUnverified.report.limitations.some((entry) =>
@@ -347,10 +356,19 @@ test("unverified policy and indeterminate comparisons stay schema-valid and cons
   );
   assert.equal(projectedIndeterminate.budgetComparison, "indeterminate");
   assert.equal(projectedIndeterminate.report.budgetComparison, "not_evaluated");
+  const indeterminateJson = serializeReviewJson(projectedIndeterminate);
+  const indeterminateMarkdown = serializeReviewMarkdown(projectedIndeterminate);
+  assert.equal(
+    indeterminateJson.includes("budget comparison: indeterminate"),
+    false,
+  );
+  assert.equal(
+    indeterminateMarkdown.includes("budget comparison: indeterminate"),
+    false,
+  );
+  assert.match(indeterminateJson, /"budgetComparison": "not_evaluated"/u);
   assert.ok(
-    projectedIndeterminate.markdown
-      .split("\n")
-      .includes("- Budget comparison: not\\_evaluated"),
+    indeterminateMarkdown.includes("- Budget comparison: not\\_evaluated"),
   );
   assert.ok(
     projectedIndeterminate.report.limitations.some((entry) =>
@@ -486,7 +504,7 @@ test("general POSIX/Windows/UNC paths are redacted while controlled JSON pointer
     findings: [
       {
         ...baseFinding,
-        message: `reason ${injectedPath} C:/Users/alice/WINMARKER.txt \\\\fileserver\\share\\UNCMARKER.txt`,
+        message: `reason ${injectedPath} /ROOTMARK.txt /资料/LOCALMARK.txt C:/Users/alice/WINMARKER.txt \\\\fileserver\\share\\UNCMARKER.txt`,
         expectedSource: {
           ...baseFinding.expectedSource,
           evidencePath: injectedPath,
@@ -507,11 +525,169 @@ test("general POSIX/Windows/UNC paths are redacted while controlled JSON pointer
   const json = serializeReviewJson(injected);
   const markdown = serializeReviewMarkdown(injected);
 
-  assert.doesNotMatch(json + markdown, /MARKER|fileserver|alice|custom\//u);
+  assert.doesNotMatch(
+    json + markdown,
+    /MARKER|ROOTMARK|LOCALMARK|fileserver|alice|custom\//u,
+  );
   assert.match(json + markdown, /redacted-path/u);
   assert.equal(injected.report.findings[0]?.expectedSource.evidencePath, "/unknown");
   assert.ok(injected.markdown.includes("- Expected: policy /unknown"));
   assert.equal((await schema()).validate(injected.report).valid, true);
+});
+
+test("explicit capability evidence is converted to fixed unverified text and controlled pointers", async () => {
+  const { input } = await projectedFixture();
+  const explicitReview = reviewPolicyAndDraft(input.policy, input.draft, {
+    ...input.reviewOptions,
+    capabilityEvidence: [
+      {
+        constraintId: "endpointScope",
+        targetVersion: input.draft.targetVersion,
+        constraintClass: "enforced",
+        reason: "external /ROOTMARK.txt /资料/LOCALMARK.txt",
+        sourceRef: {
+          sourceId: "external-source/PRIVATE_MARKER.txt",
+          locator: "/policy/PRIVATE_MARKER.txt",
+        },
+      },
+    ],
+  });
+  const output = projectReviewOutput(explicitReview, input.outputOptions);
+  const json = serializeReviewJson(output);
+  const markdown = serializeReviewMarkdown(output);
+
+  assert.doesNotMatch(
+    json + markdown,
+    /ROOTMARK|LOCALMARK|PRIVATE_MARKER|external-source/u,
+  );
+  assert.match(json, /not runtime verified/u);
+  assert.match(markdown, /not runtime verified/u);
+  assert.match(
+    json,
+    /External capability declarations are not runtime verified/u,
+  );
+  assert.match(
+    markdown,
+    /External capability declarations are not runtime verified/u,
+  );
+
+  const capability = output.capabilities.find(
+    (entry) => entry.constraintId === "endpointScope",
+  );
+  assert.equal(
+    capability?.assessmentBasis,
+    "explicit_input_not_runtime_verified",
+  );
+  assert.equal(
+    capability?.reason,
+    "External capability declaration; not runtime verified by KASP.",
+  );
+  assert.equal(capability?.sourceId, "external-capability-evidence");
+  assert.equal(capability?.evidencePath, "/capabilityMatrix/endpointScope");
+
+  const constraint = output.report.constraints.find(
+    (entry) => entry.constraintId === "endpointScope",
+  );
+  assert.equal(
+    constraint?.evidenceSource.sourceId,
+    "external-capability-evidence",
+  );
+  assert.equal(
+    constraint?.evidenceSource.evidencePath,
+    "/capabilityMatrix/endpointScope",
+  );
+
+  const finding = output.report.findings.find(
+    (entry) => entry.ruleId === RULE_IDS.capabilityEnforced,
+  );
+  assert.equal(
+    finding?.message,
+    "External capability declaration; not runtime verified by KASP.",
+  );
+  assert.equal(
+    finding?.expectedSource.sourceId,
+    "external-capability-evidence",
+  );
+  assert.equal(
+    finding?.actualSource.sourceId,
+    "external-capability-evidence",
+  );
+  assert.equal(finding?.expectedSource.evidencePath, "/unknown");
+  assert.equal(finding?.actualSource.evidencePath, "/unknown");
+  assert.ok(
+    output.report.limitations.some((entry) =>
+      entry.includes(
+        "External capability declarations are not runtime verified",
+      ),
+    ),
+  );
+  assert.equal((await schema()).validate(output.report).valid, true);
+});
+
+test("truncated findings preserve errors and report the omitted count", async () => {
+  const { input, review } = await projectedFixture();
+  const baseFinding = review.findings[0];
+  assert.ok(baseFinding !== undefined);
+  const infoFindings: ReviewFinding[] = Array.from(
+    { length: 80 },
+    (_, index) => ({
+      ...baseFinding,
+      ruleId: RULE_IDS.perCallBelowPolicy,
+      severity: "info",
+      expectedSource: {
+        sourceId: "policy",
+        evidencePath: "/budgetLimits/perCallLimit",
+      },
+      actualSource: {
+        sourceId: "draft",
+        evidencePath: "/proposedTerms/perCallLimit",
+      },
+      message: `info finding ${String(index).padStart(3, "0")}`,
+    }),
+  );
+  const errorFinding: ReviewFinding = {
+    ...baseFinding,
+    ruleId: RULE_IDS.ttlExceeded,
+    severity: "error",
+    constraintClass: "local_only",
+    expectedSource: {
+      sourceId: "policy",
+      evidencePath: "/ttlLimitSeconds",
+    },
+    actualSource: {
+      sourceId: "draft",
+      evidencePath: "/proposedTerms/ttlSeconds",
+    },
+    message: "unique-error-kept",
+  };
+  const truncatedReview: ReviewDraft = {
+    ...review,
+    findings: [...infoFindings, errorFinding],
+  };
+  const output = projectReviewOutput(truncatedReview, input.outputOptions);
+  const report = output.report;
+  const json = serializeReviewJson(output);
+  const markdown = serializeReviewMarkdown(output);
+  const truncationNote =
+    "Findings were truncated: 17 omitted; errors are preserved first.";
+
+  assert.equal(report.findings.length, 64);
+  assert.equal(report.findings[0]?.severity, "error");
+  assert.ok(
+    report.findings.some(
+      (finding) =>
+        finding.ruleId === RULE_IDS.ttlExceeded &&
+        finding.message === "unique-error-kept",
+    ),
+  );
+  assert.ok(report.limitations.includes(truncationNote));
+  assert.ok(json.includes(truncationNote));
+  assert.ok(
+    markdown.includes(
+      "Findings were truncated: 17 omitted; errors are preserved first\\.",
+    ),
+  );
+  assert.equal((await schema()).validate(report).valid, true);
 });
 
 test("length limits and deterministic truncation bound every array and field", async () => {

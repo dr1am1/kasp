@@ -1,3 +1,5 @@
+import { CAPABILITY_CONSTRAINT_IDS } from "../rules/types.js";
+
 export const MAX_DISPLAY_TEXT = 512;
 export const MAX_LIMITATION_TEXT = 256;
 export const MAX_MARKDOWN_BYTES = 128 * 1024;
@@ -16,7 +18,9 @@ const UNC_PATH = /\\\\[^\s\\]+(?:\\[^\s\\]+)+/gu;
 const POSIX_PATH =
   /\/(?:Users|home|root|tmp|var|etc|opt|mnt|proc|sys|dev|srv|data|app|workspace|private|Volumes)\/[^\s]*/gu;
 const GENERIC_POSIX_PATH =
-  /(?<![\w.-])\/+(?:[A-Za-z0-9._~@%+-]+\/)+[A-Za-z0-9._~@%+-]+/gu;
+  /(?<![\w.-])\/+(?:[^\s/\\<>"'`]+\/)+[^\s/\\<>"'`]+/gu;
+const POSIX_SINGLE_PATH =
+  /(?<![\w.-])\/[A-Za-z0-9._~%+-]+(?=$|[\s,;:!?)\]}"'])/gu;
 const CREDENTIAL =
   /\b(?:authorization|token|access[_-]?token|refresh[_-]?token|session[_-]?token|auth[_-]?token|secret|password|passwd|credential|cookie|api[_-]?key|private[_-]?key)\b\s*[:=]\s*(?:(?:Basic|Bearer|Token)\s+)?[^\s,;]+/giu;
 const BEARER = /\bBearer\s+[A-Za-z0-9._~+/-]+=*/giu;
@@ -31,20 +35,31 @@ const HTML_ENTITIES: Readonly<Record<string, string>> = Object.freeze({
   '"': "&quot;",
   "'": "&#39;",
 });
-const EVIDENCE_POINTER_ROOTS = new Set([
-  "adapter",
-  "budgetLimits",
-  "capabilityMatrix",
-  "draft",
-  "paymentSourcePolicy",
-  "policy",
-  "proposedTerms",
-  "reportedSource",
-  "targetVersion",
-  "trust",
-  "ttlLimitSeconds",
+const KNOWN_EVIDENCE_PATHS: ReadonlySet<string> = new Set([
+  "/trust/trustedCopyStatus",
+  "/targetVersion",
+  "/adapter/adapterVersion",
+  "/adapter/mappingStatus",
+  "/adapter/sourceDocumentVersion",
+  "/budgetLimits",
+  "/budgetLimits/currency",
+  "/budgetLimits/perCallLimit",
+  "/budgetLimits/totalLimit",
+  "/proposedTerms",
+  "/proposedTerms/currency",
+  "/proposedTerms/perCallLimit",
+  "/proposedTerms/totalLimit",
+  "/proposedTerms/ttlSeconds",
+  "/ttlLimitSeconds",
+  "/paymentSourcePolicy/preferred",
+  "/paymentSourcePolicy/allowed",
+  "/paymentSourcePolicy/disallowed",
+  "/proposedTerms/paymentSource",
+  "/reportedSource",
+  ...CAPABILITY_CONSTRAINT_IDS.map(
+    (constraintId) => `/capabilityMatrix/${constraintId}`,
+  ),
 ]);
-const POINTER_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 function truncateCodePoints(value: string, maxLength: number): string {
   if (value.length <= maxLength) {
@@ -80,6 +95,7 @@ export function sanitizePlainText(value: unknown, maxLength: number): string {
   text = text.replace(UNC_PATH, " [redacted-path] ");
   text = text.replace(POSIX_PATH, " [redacted-path] ");
   text = text.replace(GENERIC_POSIX_PATH, "[redacted-path]");
+  text = text.replace(POSIX_SINGLE_PATH, "[redacted-path]");
   text = text.replace(BEARER, " [redacted-credential] ");
   text = text.replace(CREDENTIAL, " [redacted-credential] ");
   text = text.replace(TOKEN_SHAPE, " [redacted-credential] ");
@@ -110,30 +126,13 @@ export function sanitizeMarkdownText(value: unknown, maxLength: number): string 
 }
 
 /**
- * Controlled evidence paths are JSON-Pointer-like field references, not
- * filesystem paths. Only known KASP roots and safe segments are accepted.
+ * Controlled evidence paths are exact known KASP field references or
+ * capability-matrix pointers, never arbitrary caller-supplied paths.
  */
 export function sanitizeEvidencePath(value: unknown, fallback: string): string {
-  if (typeof value !== "string" || value.length > 512) {
-    return fallback;
-  }
-  const parts = value.split("/");
-  if (parts[0] !== "" || parts.length < 2 || parts.length > 17) {
-    return fallback;
-  }
-  const segments = parts.slice(1);
-  const root = segments[0];
-  if (
-    root === undefined ||
-    !EVIDENCE_POINTER_ROOTS.has(root) ||
-    !segments.every(
-      (segment) => segment.length > 0 && POINTER_SEGMENT.test(segment),
-    )
-  ) {
-    return fallback;
-  }
-  const normalized = `/${segments.join("/")}`;
-  return normalized.length <= 256 ? normalized : fallback;
+  return typeof value === "string" && KNOWN_EVIDENCE_PATHS.has(value)
+    ? value
+    : fallback;
 }
 
 export function sanitizeMarkdownEvidencePath(

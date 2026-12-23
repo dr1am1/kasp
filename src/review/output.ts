@@ -1,16 +1,19 @@
-import type {
-  BudgetComparison,
-  CapabilityConstraintId,
-  ConstraintClass,
-  OverallStatus,
-  PaymentSource,
-  PaymentSourceAnalysis,
-  PaymentSourceEvidenceStatus,
-  PolicyTrustStatus,
-  ReviewCoverage,
-  ReviewDraft,
-  ReviewOutcome,
-  TtlComparison,
+import {
+  RULE_IDS,
+  type CapabilityAssessment,
+  type BudgetComparison,
+  type CapabilityConstraintId,
+  type ConstraintClass,
+  type OverallStatus,
+  type PaymentSource,
+  type PaymentSourceAnalysis,
+  type PaymentSourceEvidenceStatus,
+  type PolicyTrustStatus,
+  type ReviewCoverage,
+  type ReviewDraft,
+  type ReviewFinding,
+  type ReviewOutcome,
+  type TtlComparison,
 } from "../rules/types.js";
 import { PROJECT_VERSION } from "../version.js";
 import { renderReviewMarkdown } from "./markdown.js";
@@ -150,6 +153,17 @@ export class ReviewOutputError extends Error {
 
 const BASELINE_NOTE =
   "Rule set kasp.review-rules/1; baseline unapproved_draft_not_approval_baseline; parsed locally; not an approval or payment authorization.";
+const EXTERNAL_CAPABILITY_REASON =
+  "External capability declaration; not runtime verified by KASP.";
+const EXTERNAL_CAPABILITY_FINDING_MESSAGE =
+  "External capability declaration; not runtime verified by KASP.";
+const EXTERNAL_CAPABILITY_SOURCE_ID = "external-capability-evidence";
+const CAPABILITY_FINDING_RULE_IDS: ReadonlySet<string> = new Set([
+  RULE_IDS.capabilityEnforced,
+  RULE_IDS.capabilityRecordedOnly,
+  RULE_IDS.capabilityLocalOnly,
+  RULE_IDS.capabilityUnknownForVersion,
+]);
 
 function compareStrings(left: string, right: string): -1 | 0 | 1 {
   return left < right ? -1 : left > right ? 1 : 0;
@@ -213,6 +227,22 @@ function sanitizeRuleId(value: unknown): string {
     : "KASP-UNKNOWN-000";
 }
 
+function safeCapabilitySourceId(entry: CapabilityAssessment): string {
+  return entry.assessmentBasis === "explicit_input_not_runtime_verified"
+    ? EXTERNAL_CAPABILITY_SOURCE_ID
+    : sanitizeIdentifier(entry.sourceRef.sourceId, "capability");
+}
+
+function safeCapabilityReason(entry: CapabilityAssessment): string {
+  return entry.assessmentBasis === "explicit_input_not_runtime_verified"
+    ? EXTERNAL_CAPABILITY_REASON
+    : sanitizePlainText(entry.reason, MAX_DISPLAY_TEXT);
+}
+
+function isCapabilityFindingRule(ruleId: string): boolean {
+  return CAPABILITY_FINDING_RULE_IDS.has(ruleId);
+}
+
 function reportBudgetComparison(
   value: BudgetComparison,
   trustStatus: PolicyTrustStatus,
@@ -252,56 +282,73 @@ function uniqueSortedTexts(
   return Object.freeze(normalized.slice(0, limit));
 }
 
-function sanitizeFindings(review: ReviewDraft): readonly ReviewFindingReport[] {
-  return Object.freeze(
-    review.findings
-      .map((finding) =>
-        Object.freeze({
-          ruleId: sanitizeRuleId(finding.ruleId),
-          severity: finding.severity,
-          constraintClass: finding.constraintClass,
-          expectedSource: Object.freeze({
-            sourceId: sanitizeIdentifier(
-              finding.expectedSource.sourceId,
-              "unknown-source",
-            ),
-            evidencePath: sanitizeEvidencePath(
-              finding.expectedSource.evidencePath,
-              "/unknown",
-            ),
-          }),
-          actualSource: Object.freeze({
-            sourceId: sanitizeIdentifier(
-              finding.actualSource.sourceId,
-              "unknown-source",
-            ),
-            evidencePath: sanitizeEvidencePath(
-              finding.actualSource.evidencePath,
-              "/unknown",
-            ),
-          }),
-          message: sanitizePlainText(finding.message, MAX_DISPLAY_TEXT),
+interface SanitizedFindings {
+  readonly findings: readonly ReviewFindingReport[];
+  readonly omitted: number;
+}
+
+function sanitizeFindings(review: ReviewDraft): SanitizedFindings {
+  const mapped = review.findings
+    .map((finding: ReviewFinding) => {
+      const capabilityFinding = isCapabilityFindingRule(finding.ruleId);
+      return Object.freeze({
+        ruleId: sanitizeRuleId(finding.ruleId),
+        severity: finding.severity,
+        constraintClass: finding.constraintClass,
+        expectedSource: Object.freeze({
+          sourceId: capabilityFinding
+            ? EXTERNAL_CAPABILITY_SOURCE_ID
+            : sanitizeIdentifier(
+                finding.expectedSource.sourceId,
+                "unknown-source",
+              ),
+          evidencePath: sanitizeEvidencePath(
+            finding.expectedSource.evidencePath,
+            "/unknown",
+          ),
         }),
-      )
-      .sort((left, right) => {
-        const keys: ReadonlyArray<readonly [string, string]> = [
-          [left.ruleId, right.ruleId],
-          [left.severity, right.severity],
-          [left.constraintClass, right.constraintClass],
-          [left.expectedSource.sourceId, right.expectedSource.sourceId],
-          [left.expectedSource.evidencePath, right.expectedSource.evidencePath],
-          [left.actualSource.sourceId, right.actualSource.sourceId],
-          [left.actualSource.evidencePath, right.actualSource.evidencePath],
-          [left.message, right.message],
-        ];
-        for (const [leftKey, rightKey] of keys) {
-          const comparison = compareStrings(leftKey, rightKey);
-          if (comparison !== 0) return comparison;
-        }
-        return 0;
-      })
-      .slice(0, 64),
-  );
+        actualSource: Object.freeze({
+          sourceId: capabilityFinding
+            ? EXTERNAL_CAPABILITY_SOURCE_ID
+            : sanitizeIdentifier(
+                finding.actualSource.sourceId,
+                "unknown-source",
+              ),
+          evidencePath: sanitizeEvidencePath(
+            finding.actualSource.evidencePath,
+            "/unknown",
+          ),
+        }),
+        message: capabilityFinding
+          ? EXTERNAL_CAPABILITY_FINDING_MESSAGE
+          : sanitizePlainText(finding.message, MAX_DISPLAY_TEXT),
+      });
+    })
+    .sort((left, right) => {
+      const leftRank = left.severity === "error" ? 0 : 1;
+      const rightRank = right.severity === "error" ? 0 : 1;
+      if (leftRank !== rightRank) return leftRank - rightRank;
+      const keys: ReadonlyArray<readonly [string, string]> = [
+        [left.ruleId, right.ruleId],
+        [left.severity, right.severity],
+        [left.constraintClass, right.constraintClass],
+        [left.expectedSource.sourceId, right.expectedSource.sourceId],
+        [left.expectedSource.evidencePath, right.expectedSource.evidencePath],
+        [left.actualSource.sourceId, right.actualSource.sourceId],
+        [left.actualSource.evidencePath, right.actualSource.evidencePath],
+        [left.message, right.message],
+      ];
+      for (const [leftKey, rightKey] of keys) {
+        const comparison = compareStrings(leftKey, rightKey);
+        if (comparison !== 0) return comparison;
+      }
+      return 0;
+    });
+  const limit = 64;
+  return {
+    findings: Object.freeze(mapped.slice(0, limit)),
+    omitted: Math.max(0, mapped.length - limit),
+  };
 }
 
 function sanitizeConstraints(
@@ -310,7 +357,7 @@ function sanitizeConstraints(
   return Object.freeze(
     review.capabilityMatrix.entries
       .map((entry) => {
-        const sourceId = sanitizeIdentifier(entry.sourceRef.sourceId, "capability");
+        const sourceId = safeCapabilitySourceId(entry);
         const evidencePath = entry.sourceRef.locator.startsWith("/")
           ? sanitizeEvidencePath(
               entry.sourceRef.locator,
@@ -351,7 +398,7 @@ function sanitizeCapabilities(
   return Object.freeze(
     review.capabilityMatrix.entries
       .map((entry) => {
-        const sourceId = sanitizeIdentifier(entry.sourceRef.sourceId, "capability");
+        const sourceId = safeCapabilitySourceId(entry);
         const evidencePath = entry.sourceRef.locator.startsWith("/")
           ? sanitizeEvidencePath(
               entry.sourceRef.locator,
@@ -363,7 +410,7 @@ function sanitizeCapabilities(
           constraintClass: entry.constraintClass,
           targetVersion: sanitizeTargetVersion(entry.targetVersion),
           ruleId: sanitizeRuleId(entry.ruleId),
-          reason: sanitizePlainText(entry.reason, MAX_DISPLAY_TEXT),
+          reason: safeCapabilityReason(entry),
           sourceId,
           evidencePath,
           kaspCanBlock: false as const,
@@ -423,6 +470,8 @@ function sanitizePaymentSource(
 function buildLimitations(
   review: ReviewDraft,
   capabilities: readonly ReviewCapabilityProjection[],
+  budgetComparison: KaspReviewReport["budgetComparison"],
+  omittedFindings: number,
 ): readonly string[] {
   const fixed = [
     "Baseline: unapproved_draft_not_approval_baseline; the imported draft is not an approval.",
@@ -430,7 +479,20 @@ function buildLimitations(
     "Review output does not authorize payment, create approval parameters, or invoke shell commands.",
     `Coverage compared: ${coverageSummary(review.coverage.compared)}.`,
     `Coverage not modeled: ${coverageSummary(review.coverage.notModeled)}.`,
-    `Overall status: ${review.overallStatus}; budget comparison: ${review.budgetComparison}; TTL comparison: ${review.ttlComparison}.`,
+    `Overall status: ${review.overallStatus}; budget comparison: ${budgetComparison}; TTL comparison: ${review.ttlComparison}.`,
+    ...(omittedFindings > 0
+      ? [
+          `Findings were truncated: ${omittedFindings} omitted; errors are preserved first.`,
+        ]
+      : []),
+    ...(capabilities.some(
+      (entry) =>
+        entry.assessmentBasis === "explicit_input_not_runtime_verified",
+    )
+      ? [
+          "External capability declarations are not runtime verified; KASP does not enforce them.",
+        ]
+      : []),
   ];
   const optional = [
     ...review.limitations,
@@ -485,13 +547,18 @@ function validateOptions(options: ReviewOutputOptions): {
 function buildOutput(review: ReviewDraft, options: ReviewOutputOptions): ReviewOutputBase {
   const { asOf, dataOrigin } = validateOptions(options);
   const targetVersion = sanitizeTargetVersion(review.targetVersion);
-  const findings = sanitizeFindings(review);
+  const sanitizedFindings = sanitizeFindings(review);
   const constraints = sanitizeConstraints(review);
   const capabilities = sanitizeCapabilities(review);
-  const limitations = buildLimitations(review, capabilities);
   const budgetComparison = reportBudgetComparison(
     review.budgetComparison,
     review.policyTrustStatus,
+  );
+  const limitations = buildLimitations(
+    review,
+    capabilities,
+    budgetComparison,
+    sanitizedFindings.omitted,
   );
   const report: KaspReviewReport = Object.freeze({
     schemaVersion: "kasp.review.v1" as const,
@@ -508,7 +575,7 @@ function buildOutput(review: ReviewDraft, options: ReviewOutputOptions): ReviewO
     outcome: review.outcome,
     budgetComparison,
     constraints,
-    findings,
+    findings: sanitizedFindings.findings,
     limitations,
   });
   const coverage: ReviewCoverage = Object.freeze({

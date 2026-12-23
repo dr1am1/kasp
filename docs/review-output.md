@@ -86,8 +86,11 @@ Object keys are emitted in the fixed order defined by the interfaces and
 literal construction. JSON uses two-space indentation and one trailing
 newline. Arrays are canonicalized as follows before serialization:
 
-- `findings`: sorted by rule ID, then severity, constraint class, expected
-  source ID/path, actual source ID/path, and message; at most 64 entries.
+- `findings`: error findings are ordered first, then findings are sorted by
+  rule ID, severity, constraint class, expected source ID/path, actual source
+  ID/path, and message so a limit cannot silently drop errors. At most 64
+  entries are emitted. If findings are omitted, both JSON and Markdown include
+  a fixed limitation with the omitted count.
 - `constraints`: sorted by constraint ID, then class, target version, source
   ID, and evidence path; at most 64 entries.
 - `capabilities`: sorted by constraint ID and the remaining projection fields;
@@ -111,21 +114,35 @@ Both JSON text fields and Markdown use the shared sanitizer in
 ANSI escapes, C0/C1 and Unicode format/control/bidirectional characters,
 script/style blocks, HTML tags, Markdown link syntax, URLs, absolute Windows,
 UNC, common POSIX paths, and general multi-segment POSIX absolute paths such
-as `/custom/file.txt`, credential/token header shapes, long token-like hex
-strings, and email addresses. Long strings are bounded before and after
-redaction. Markdown additionally HTML-escapes and backslash-escapes Markdown
-special characters, so no active links or raw markup are produced.
+as `/custom/file.txt`, single-segment paths such as `/ROOTMARK.txt`, and
+non-ASCII segments such as `/资料/LOCALMARK.txt`. It also removes
+credential/token header shapes, long token-like hex strings, and email
+addresses. Long strings are bounded before and after redaction. Markdown
+additionally HTML-escapes and backslash-escapes Markdown special characters,
+so no active links or raw markup are produced.
+
+Capability evidence supplied through `reviewOptions.capabilityEvidence` is
+external free text and is never copied into either output. Explicit
+capability evidence is replaced by the fixed explanation `External
+capability declaration; not runtime verified by KASP.`, its source is mapped
+to the fixed alias `external-capability-evidence`, and both JSON limitations
+and Markdown explicitly state that external capability declarations are not
+runtime verified and are not enforced by KASP.
 
 The report uses only fixed KASP fields and sanitized values. It does not emit
 raw task text, query URLs, credential values, absolute filesystem paths, or
 arbitrary payloads. Controlled `evidencePath` fields use an explicit JSON
-Pointer policy: only known KASP root segments (for example `budgetLimits`,
-`proposedTerms`, `adapter`, `capabilityMatrix`, and `reportedSource`) with
-safe bounded segments are accepted; other values fall back to a fixed pointer
-or `/unknown`. They are not filesystem paths and are never resolved against the
-filesystem. Natural-language mentions of command-like words are not treated as
-executable instructions: KASP generates no shell command, and the report only
-guarantees display-safe, bounded, redacted field values. Invalid
+Pointer allowlist: only complete known KASP field pointers emitted by D3/D4
+(for example `/budgetLimits/totalLimit`, `/proposedTerms/totalLimit`,
+`/adapter/adapterVersion`, `/reportedSource`, and
+`/paymentSourcePolicy/preferred`) and the nine exact
+`/capabilityMatrix/<constraintId>` pointers are accepted. Any other value,
+including an unknown root such as `/policy/...`, falls back to a fixed
+capability pointer or `/unknown`. These references are not filesystem paths
+and are never resolved against the filesystem. Natural-language mentions of
+command-like words are not treated as executable instructions: KASP generates
+no shell command, and the report only guarantees display-safe, bounded,
+redacted field values. Invalid
 timestamp/origin errors return fixed messages without echoing the rejected
 input.
 
@@ -140,9 +157,12 @@ The golden input and outputs are synthetic:
 `tests/review/output.test.ts` checks byte-stable JSON/Markdown output, schema
 validity, canonical sorting, input immutability, same-source JSON/Markdown
 projection, explicit UTC validation, draft-versus-review labeling, malicious
-text/URL/ANSI/bidi/path/credential negatives, length limits and truncation, and
-the absence of network, clock, randomness, shell, or credential-path
-references in the projection source.
+text/URL/ANSI/bidi/path/credential negatives, the end-to-end path from
+`reviewPolicyAndDraft` for external capability evidence and bad locators,
+full-report consistency for unverified and indeterminate budget comparisons,
+errors-first findings truncation with an omitted-count note, length limits
+and truncation, and the absence of network, clock, randomness, shell, or
+credential-path references in the projection source.
 
 These fixtures demonstrate KASP's own neutral review-report projection. They
 do not claim compatibility with an official Kite CLI/Skills JSON format, and
