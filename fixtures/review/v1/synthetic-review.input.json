@@ -1,0 +1,50 @@
+{
+  "policy": {
+    "policyId": "policy-synthetic-review-output",
+    "targetVersion": "synthetic-kite-2026-12",
+    "trustStatus": "trusted_copy_present",
+    "budgetLimits": {
+      "currency": "USDC",
+      "perCallLimit": "0.25",
+      "totalLimit": "2.00"
+    },
+    "ttlLimitSeconds": 3600,
+    "paymentSourcePolicy": {
+      "preferred": "separate_session",
+      "disallowed": ["allowance"]
+    }
+  },
+  "draft": {
+    "sourceType": "unapproved_draft",
+    "baselineEligible": false,
+    "targetVersion": "synthetic-kite-2026-12",
+    "adapter": {
+      "adapterVersion": "0.1.0",
+      "sourceDocumentVersion": "kasp.draft.v1",
+      "mappingStatus": "assumed"
+    },
+    "proposedTerms": {
+      "currency": "USDC",
+      "perCallLimit": "0.25",
+      "totalLimit": "1.50",
+      "ttlSeconds": 1800,
+      "paymentSource": "separate_session"
+    }
+  },
+  "reviewOptions": {
+    "paymentSourceEvidence": [
+      {
+        "reportedSource": "separate_session",
+        "observedAt": "2026-12-20T00:00:00Z",
+        "sourceRef": {
+          "sourceId": "synthetic-source-observation",
+          "evidencePath": "/reportedSource"
+        }
+      }
+    ]
+  },
+  "outputOptions": {
+    "asOf": "2026-12-21T00:00:00Z",
+    "dataOrigin": "synthetic"
+  }
+}

@@ -73,8 +73,10 @@ The internal result contains `policyId`, `targetVersion`,
 `policyTrustStatus`, both comparisons, `overallStatus`, `outcome`, `findings`,
 `coverage`, and `limitations`. `coverage.notModeled` lists D3 gaps such as
 price buffers, call counts, rounding, routing cost, and quote assets; these are
-not implicitly treated as passing. A later D6 projection can add `generatedAt` and
-`projectVersion` to satisfy `kasp.review.v1`; D3 deliberately does not invent a
+not implicitly treated as passing. D6 adds the explicit offline projection in
+[review-output.md](./review-output.md): JSON and Markdown share one frozen
+projection object, with explicit `asOf`, schema-valid `review_report` output,
+and a sanitized Markdown whitelist. D3 itself deliberately does not invent a
 timestamp or a Markdown report.
 
 A finding uses `sourceId` values `policy` or `draft` and JSON-pointer-like
@@ -83,7 +85,7 @@ runtime enforcement.
 
 ## Not implemented in D3
 
-- CLI `review`, JSON/Markdown report projection, and exit-code contract.
+- CLI `review` and the exit-code contract (D6 provides the projection API only).
 - Quote/asset comparison, call-count modeling, buffering, rounding, or
   cross-chain routing-cost aggregation.
 - Input fields for price buffers, call counts, or rounding policies. Their

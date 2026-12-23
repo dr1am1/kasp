@@ -6,11 +6,11 @@ product, a payment client, or a settlement verifier.
 
 ## Status
 
-This repository currently contains the D1 project skeleton only. The
-deterministic `review` and `reconcile` implementations are not present yet.
-The v1 schemas, synthetic fixtures, and contract tests in this repository
-prove only KASP's own structure and validation behavior. They do not prove
-Passport or CLI runtime behavior.
+This repository contains the D1 project skeleton and incremental offline work
+through D6. The deterministic `review` and `reconcile` CLI commands are not
+implemented yet. The v1 schemas, synthetic fixtures, and contract tests in this
+repository prove only KASP's own structure and validation behavior. They do
+not prove Passport or CLI runtime behavior.
 
 The project is intentionally offline:
 
@@ -45,6 +45,13 @@ D2 supplies the exact money, TTL, and routing-cost primitives in
 D5 supplies a conservative, versioned import layer and a neutral JSON output
 model in `src/io/`; see `docs/import-contract.md`. It is not a verified CLI
 adapter and does not wire a new command into the CLI.
+
+D6 supplies the deterministic offline projection of
+`reviewPolicyAndDraft` into schema-valid `kasp.review.v1` JSON and
+whitelist Markdown in `src/review/`; see `docs/review-output.md`. The JSON and
+Markdown serializers share one frozen projection object. D6 is an API-only
+projection: the `review` CLI command remains unwired, no exit-code contract is
+added, and no D7/D8 baseline or reconciliation behavior is implemented.
 
 ## Version fields
 

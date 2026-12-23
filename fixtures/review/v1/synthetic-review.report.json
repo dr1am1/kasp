@@ -1,0 +1,162 @@
+{
+  "schemaVersion": "kasp.review.v1",
+  "kind": "review_report",
+  "dataOrigin": "synthetic",
+  "generatedAt": "2026-12-21T00:00:00Z",
+  "projectVersion": "0.1.0",
+  "targetVersion": "synthetic-kite-2026-12",
+  "policyAssessment": {
+    "contentParsed": true,
+    "trustStatus": "trusted_copy_present",
+    "note": "Rule set kasp.review-rules/1; baseline unapproved_draft_not_approval_baseline; parsed locally; not an approval or payment authorization."
+  },
+  "outcome": "completed",
+  "budgetComparison": "within_declared_limits",
+  "constraints": [
+    {
+      "constraintId": "assetAllowlist",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/assetAllowlist"
+      }
+    },
+    {
+      "constraintId": "budget.perCallLimit",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/budget.perCallLimit"
+      }
+    },
+    {
+      "constraintId": "budget.totalLimit",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/budget.totalLimit"
+      }
+    },
+    {
+      "constraintId": "endpointScope",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/endpointScope"
+      }
+    },
+    {
+      "constraintId": "paymentSource",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/paymentSource"
+      }
+    },
+    {
+      "constraintId": "protocolField",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/protocolField"
+      }
+    },
+    {
+      "constraintId": "routingCost",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/routingCost"
+      }
+    },
+    {
+      "constraintId": "taskSummary",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/taskSummary"
+      }
+    },
+    {
+      "constraintId": "ttl.seconds",
+      "constraintClass": "unknown_for_version",
+      "targetVersion": "synthetic-kite-2026-12",
+      "evidenceSource": {
+        "sourceId": "capability-baseline",
+        "evidencePath": "/capabilityMatrix/ttl.seconds"
+      }
+    }
+  ],
+  "findings": [
+    {
+      "ruleId": "KASP-BUDGET-006",
+      "severity": "info",
+      "constraintClass": "local_only",
+      "expectedSource": {
+        "sourceId": "policy",
+        "evidencePath": "/budgetLimits/totalLimit"
+      },
+      "actualSource": {
+        "sourceId": "draft",
+        "evidencePath": "/proposedTerms/totalLimit"
+      },
+      "message": "Draft total limit is more conservative than the user's declared limit."
+    },
+    {
+      "ruleId": "KASP-BUDGET-007",
+      "severity": "info",
+      "constraintClass": "local_only",
+      "expectedSource": {
+        "sourceId": "policy",
+        "evidencePath": "/budgetLimits/perCallLimit"
+      },
+      "actualSource": {
+        "sourceId": "draft",
+        "evidencePath": "/proposedTerms/perCallLimit"
+      },
+      "message": "Draft per-call limit equals the user's declared per-call limit."
+    },
+    {
+      "ruleId": "KASP-DRAFT-001",
+      "severity": "warning",
+      "constraintClass": "unknown_for_version",
+      "expectedSource": {
+        "sourceId": "draft",
+        "evidencePath": "/adapter/adapterVersion"
+      },
+      "actualSource": {
+        "sourceId": "draft",
+        "evidencePath": "/adapter/mappingStatus"
+      },
+      "message": "Draft mapping is assumed, not verified; the comparison is local and version-bounded."
+    }
+  ],
+  "limitations": [
+    "Baseline: unapproved_draft_not_approval_baseline; the imported draft is not an approval.",
+    "Capability assetAllowlist: unknown_for_version; reason: No generic asset allowlist is established for the target version.",
+    "Capability budget.perCallLimit: unknown_for_version; reason: No target-version evidence in this offline review proves runtime rejection.",
+    "Capability budget.totalLimit: unknown_for_version; reason: No target-version evidence in this offline review proves runtime rejection.",
+    "Capability endpointScope: unknown_for_version; reason: Endpoint-scope enforcement is unknown without target-version evidence.",
+    "Capability paymentSource: unknown_for_version; reason: KASP cannot determine or block the payment source at runtime.",
+    "Capability protocolField: unknown_for_version; reason: No generic delegation protocol field is established.",
+    "Capability routingCost: unknown_for_version; reason: No runtime guarantee is established by the target-version baseline.",
+    "Capability taskSummary: unknown_for_version; reason: A task summary is explanatory text, not an enforcement rule.",
+    "Capability ttl.seconds: unknown_for_version; reason: No target-version evidence in this offline review proves runtime rejection.",
+    "Coverage compared: adapter.mappingStatus, budget.perCallLimit, budget.totalLimit, paymentSource, ttl.seconds.",
+    "Coverage not modeled: callCount, priceBuffer, quoteAsset, rounding, routingCost.",
+    "Draft mapping is not verified for the target runtime.",
+    "KASP compared user-declared policy fields with an unapproved draft; it does not approve or execute it.",
+    "Overall status: indeterminate; budget comparison: within_declared_limits; TTL comparison: within_declared_limit.",
+    "Payment-source and budget findings are local checks, not proof of Passport enforcement.",
+    "Review output does not authorize payment, create approval parameters, or invoke shell commands.",
+    "Rule set: kasp.review-rules/1; KASP local rules only."
+  ]
+}

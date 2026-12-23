@@ -140,3 +140,29 @@ export {
   NEUTRAL_IMPORT_PROFILES,
   selectImportProfile,
 } from "./io/profile.js";
+export {
+  REVIEW_RULE_SET_VERSION,
+  ReviewOutputError,
+  projectReviewOutput,
+  serializeReviewJson,
+  serializeReviewMarkdown,
+  type KaspReviewReport,
+  type ReviewCapabilityProjection,
+  type ReviewConstraintReport,
+  type ReviewDataOrigin,
+  type ReviewFindingReport,
+  type ReviewOutput,
+  type ReviewOutputBase,
+  type ReviewOutputOptions,
+  type ReviewPaymentSourceProjection,
+  type ReviewPolicyAssessmentReport,
+  type ReviewSourceRef,
+} from "./review/output.js";
+export {
+  MAX_DISPLAY_TEXT,
+  MAX_LIMITATION_TEXT,
+  MAX_MARKDOWN_BYTES,
+  escapeMarkdown,
+  sanitizeMarkdownText,
+  sanitizePlainText,
+} from "./review/sanitize.js";

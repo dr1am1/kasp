@@ -10,7 +10,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (command !== "validate-fixtures") {
     process.stderr.write(
       "usage: kasp validate-fixtures\n" +
-        "review and reconcile are not implemented in the D1 skeleton\n",
+        "review CLI and reconcile are not implemented; D6 provides only the offline review projection API\n",
     );
     return 2;
   }
@@ -47,4 +47,3 @@ main(process.argv.slice(2)).then(
     process.exitCode = 1;
   },
 );
-
