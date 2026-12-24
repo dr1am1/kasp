@@ -24,10 +24,7 @@ import {
   BASELINE_EXIT_CODES,
   BASELINE_RULE_SET_VERSION,
 } from "./types.js";
-import {
-  normalizeTimestamp,
-  parseStrictUtcTimestamp,
-} from "./time.js";
+import { parseStrictUtcTimestamp } from "./time.js";
 
 const MAX_TERMS_LENGTH = 80;
 const MAX_TTL_SECONDS = 31536000;
@@ -108,6 +105,16 @@ const MESSAGES: Readonly<Record<BaselineReasonCode, FixedMessage>> = Object.free
     message:
       "An unapproved draft cannot be an approval baseline even when it claims eligibility.",
   },
+  BASELINE_CLAIM_TIME_CONFLICT: {
+    severity: "error",
+    message:
+      "Claim transcription time precedes the official approval time; corroboration is not allowed.",
+  },
+  BASELINE_CLAIM_ORIGIN_CONFLICT: {
+    severity: "error",
+    message:
+      "Synthetic and non-synthetic sources cannot corroborate each other.",
+  },
   OFFICIAL_RECORD_ACCEPTED: {
     severity: "info",
     message:
@@ -121,7 +128,7 @@ const MESSAGES: Readonly<Record<BaselineReasonCode, FixedMessage>> = Object.free
   CLAIM_CORROBORATES_OFFICIAL: {
     severity: "info",
     message:
-      "User-transcribed claim matches the official record terms; the official record remains authoritative.",
+      "Claim terms, time order, and provenance class are compatible with the official record; this does not prove the same approval.",
   },
 });
 
@@ -131,6 +138,7 @@ const LIMITATIONS = Object.freeze([
   "No provider identity, signature, artifact digest, or on-chain state was verified.",
   "A user_claim can check claimed terms but cannot establish an official approval baseline.",
   "An unapproved draft is never promoted to an official baseline.",
+  "Equal terms and compatible timestamps do not prove that a claim and an official record describe the same approval.",
   "No activity records were examined; D8 reconciliation is not implemented.",
 ]);
 
@@ -164,22 +172,21 @@ function emptyObserved(): BaselineObservedDocuments {
     officialProvided: false,
     claimProvided: false,
     draftProvided: false,
+    officialDataOrigin: null,
+    claimDataOrigin: null,
+    draftDataOrigin: null,
   });
 }
 
-function dataOriginFor(
-  ...documents: readonly (Record<string, unknown> | undefined)[]
-): BaselineDocumentDataOrigin {
-  for (const document of documents) {
-    const value = document?.["dataOrigin"];
-    if (
-      typeof value === "string" &&
-      DATA_ORIGINS.includes(value as BaselineDocumentDataOrigin)
-    ) {
-      return value as BaselineDocumentDataOrigin;
-    }
+function rawDataOrigin(value: unknown): BaselineDocumentDataOrigin | null {
+  if (!isRecord(value)) {
+    return null;
   }
-  return "unknown";
+  const origin = value["dataOrigin"];
+  return typeof origin === "string" &&
+    DATA_ORIGINS.includes(origin as BaselineDocumentDataOrigin)
+    ? (origin as BaselineDocumentDataOrigin)
+    : null;
 }
 
 function validTerms(value: unknown): BaselineTermsSnapshot | undefined {
@@ -277,11 +284,13 @@ function makeDecision(
   selected: BaselineSelection | null,
 ): BaselineDecision {
   const exitCode: BaselineExitCode = BASELINE_EXIT_CODES[status];
+  const effectiveBaselineType: BaselineType =
+    selected === null ? "none" : baselineType;
   return Object.freeze({
     ruleSetVersion: BASELINE_RULE_SET_VERSION,
     asOf,
     status,
-    baselineType,
+    baselineType: effectiveBaselineType,
     exitCode,
     exitCodeName: BASELINE_EXIT_CODE_NAMES[exitCode],
     dataOrigin,
@@ -372,22 +381,32 @@ interface OfficialTimeSuccess {
   readonly approvedAt: string;
   readonly retrievedAt: string;
   readonly expiresAt: string;
+  readonly approvedAtMs: number;
   readonly reasons: readonly BaselineReason[];
 }
 
 type OfficialTimeCheck =
   | OfficialTimeSuccess
-  | { readonly ok: false; readonly reasons: readonly BaselineReason[] };
+  | {
+      readonly ok: false;
+      readonly status: "unsupported_input" | "indeterminate";
+      readonly reasons: readonly BaselineReason[];
+    };
 
 interface ClaimTimeSuccess {
   readonly ok: true;
   readonly transcribedAt: string;
+  readonly transcribedAtMs: number;
   readonly reasons: readonly BaselineReason[];
 }
 
 type ClaimTimeCheck =
   | ClaimTimeSuccess
-  | { readonly ok: false; readonly reasons: readonly BaselineReason[] };
+  | {
+      readonly ok: false;
+      readonly status: "unsupported_input" | "indeterminate";
+      readonly reasons: readonly BaselineReason[];
+    };
 
 function validateOfficialTimes(
   official: ParsedDocument,
@@ -400,24 +419,33 @@ function validateOfficialTimes(
     ? parseStrictUtcTimestamp(source["retrievedAt"])
     : undefined;
   if (approvedAtMs === undefined || retrievedAtMs === undefined) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_INVALID")] };
+    return {
+      ok: false,
+      status: "unsupported_input",
+      reasons: [reason("BASELINE_TIME_INVALID")],
+    };
   }
   if (approvedAtMs > asOfMs || retrievedAtMs > asOfMs) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_FUTURE")] };
+    return {
+      ok: false,
+      status: "indeterminate",
+      reasons: [reason("BASELINE_TIME_FUTURE")],
+    };
   }
   if (retrievedAtMs < approvedAtMs) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_ORDER_INVALID")] };
-  }
-  const approvedAt = normalizeTimestamp(String(document["approvedAt"]));
-  const retrievedAt = isRecord(source)
-    ? normalizeTimestamp(String(source["retrievedAt"]))
-    : undefined;
-  if (approvedAt === undefined || retrievedAt === undefined) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_INVALID")] };
+    return {
+      ok: false,
+      status: "unsupported_input",
+      reasons: [reason("BASELINE_TIME_ORDER_INVALID")],
+    };
   }
   const expiresAtMs = approvedAtMs + official.terms.ttlSeconds * 1000;
   if (!Number.isFinite(expiresAtMs)) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_INVALID")] };
+    return {
+      ok: false,
+      status: "unsupported_input",
+      reasons: [reason("BASELINE_TIME_INVALID")],
+    };
   }
   const reasons: BaselineReason[] = [];
   if (asOfMs >= expiresAtMs) {
@@ -425,9 +453,10 @@ function validateOfficialTimes(
   }
   return {
     ok: true,
-    approvedAt,
-    retrievedAt,
+    approvedAt: new Date(approvedAtMs).toISOString(),
+    retrievedAt: new Date(retrievedAtMs).toISOString(),
     expiresAt: new Date(expiresAtMs).toISOString(),
+    approvedAtMs,
     reasons,
   };
 }
@@ -440,18 +469,25 @@ function validateClaimTime(
     claim.document["transcribedAt"],
   );
   if (transcribedAtMs === undefined) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_INVALID")] };
+    return {
+      ok: false,
+      status: "unsupported_input",
+      reasons: [reason("BASELINE_TIME_INVALID")],
+    };
   }
   if (transcribedAtMs > asOfMs) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_FUTURE")] };
+    return {
+      ok: false,
+      status: "indeterminate",
+      reasons: [reason("BASELINE_TIME_FUTURE")],
+    };
   }
-  const transcribedAt = normalizeTimestamp(
-    String(claim.document["transcribedAt"]),
-  );
-  if (transcribedAt === undefined) {
-    return { ok: false, reasons: [reason("BASELINE_TIME_INVALID")] };
-  }
-  return { ok: true, transcribedAt, reasons: [] };
+  return {
+    ok: true,
+    transcribedAt: new Date(transcribedAtMs).toISOString(),
+    transcribedAtMs,
+    reasons: [],
+  };
 }
 
 type DraftClassification = "none" | "excluded" | "as_baseline";
@@ -497,6 +533,16 @@ function validateDraft(
     value["baselineEligible"] !== false
   ) {
     return { ok: false, reason: "BASELINE_DOCUMENT_UNSUPPORTED" };
+  }
+  const targetVersion = value["targetVersion"];
+  if (
+    typeof targetVersion !== "string" ||
+    targetVersion !== input.expectedTargetVersion
+  ) {
+    return { ok: false, reason: "BASELINE_TARGET_MISMATCH" };
+  }
+  if (validTerms(value["proposedTerms"]) === undefined) {
+    return { ok: false, reason: "BASELINE_TERMS_INVALID" };
   }
   return { ok: true };
 }
@@ -562,6 +608,9 @@ export function selectApprovalBaseline(
     officialProvided: input.official !== undefined,
     claimProvided: input.claim !== undefined,
     draftProvided: input.draft !== undefined,
+    officialDataOrigin: rawDataOrigin(input.official),
+    claimDataOrigin: rawDataOrigin(input.claim),
+    draftDataOrigin: rawDataOrigin(input.draft),
   });
 
   const draftClassification =
@@ -573,7 +622,7 @@ export function selectApprovalBaseline(
       "none",
       observed,
       [reason("BASELINE_DRAFT_AS_BASELINE")],
-      dataOriginFor(isRecord(input.draft) ? input.draft : undefined),
+      "unknown",
       null,
     );
   }
@@ -586,7 +635,7 @@ export function selectApprovalBaseline(
         "none",
         observed,
         [reason(validated.reason)],
-        dataOriginFor(isRecord(input.draft) ? input.draft : undefined),
+        "unknown",
         null,
       );
     }
@@ -601,7 +650,7 @@ export function selectApprovalBaseline(
         "none",
         observed,
         [reason("BASELINE_DRAFT_AS_BASELINE")],
-        dataOriginFor(isRecord(input.official) ? input.official : undefined),
+        "unknown",
         null,
       );
     }
@@ -612,7 +661,7 @@ export function selectApprovalBaseline(
         "none",
         observed,
         [reason("BASELINE_DRAFT_EXCLUDED")],
-        dataOriginFor(isRecord(input.official) ? input.official : undefined),
+        "unknown",
         null,
       );
     }
@@ -626,7 +675,7 @@ export function selectApprovalBaseline(
         "none",
         observed,
         [reason("BASELINE_DRAFT_AS_BASELINE")],
-        dataOriginFor(isRecord(input.claim) ? input.claim : undefined),
+        "unknown",
         null,
       );
     }
@@ -637,7 +686,7 @@ export function selectApprovalBaseline(
         "none",
         observed,
         [reason("BASELINE_DRAFT_EXCLUDED")],
-        dataOriginFor(isRecord(input.claim) ? input.claim : undefined),
+        "unknown",
         null,
       );
     }
@@ -657,7 +706,7 @@ export function selectApprovalBaseline(
         "none",
         observed,
         [reason(parsed.reason)],
-        dataOriginFor(isRecord(input.official) ? input.official : undefined),
+        "unknown",
         null,
       );
     }
@@ -671,20 +720,18 @@ export function selectApprovalBaseline(
       return makeDecision(
         asOf,
         "unsupported_input",
-        official === undefined ? "none" : "official_post_approval",
+        "none",
         observed,
         [reason(parsed.reason)],
-        dataOriginFor(
-          official?.document,
-          isRecord(input.claim) ? input.claim : undefined,
-        ),
+        "unknown",
         null,
       );
     }
     claim = parsed.document;
   }
 
-  const dataOrigin = dataOriginFor(official?.document, claim?.document);
+  const officialOrigin = rawDataOrigin(official?.document) ?? "unknown";
+  const claimOrigin = rawDataOrigin(claim?.document) ?? "unknown";
   const draftReason =
     input.draft === undefined ? undefined : reason("BASELINE_DRAFT_EXCLUDED");
 
@@ -695,7 +742,7 @@ export function selectApprovalBaseline(
       "none",
       observed,
       [reason("BASELINE_MISSING"), ...(draftReason === undefined ? [] : [draftReason])],
-      dataOrigin,
+      "unknown",
       null,
     );
   }
@@ -705,11 +752,11 @@ export function selectApprovalBaseline(
     if (!times.ok) {
       return makeDecision(
         asOf,
-        "indeterminate",
-        "official_post_approval",
+        times.status,
+        "none",
         observed,
         times.reasons,
-        dataOrigin,
+        "unknown",
         null,
       );
     }
@@ -727,11 +774,11 @@ export function selectApprovalBaseline(
       if (!claimTimes.ok) {
         return makeDecision(
           asOf,
-          "indeterminate",
-          "official_post_approval",
+          claimTimes.status,
+          "none",
           observed,
           claimTimes.reasons,
-          dataOrigin,
+          "unknown",
           null,
         );
       }
@@ -739,10 +786,35 @@ export function selectApprovalBaseline(
         return makeDecision(
           asOf,
           "indeterminate",
-          "official_post_approval",
+          "none",
           observed,
           [reason("BASELINE_SOURCE_CONFLICT")],
-          dataOrigin,
+          "unknown",
+          null,
+        );
+      }
+      if (claimTimes.transcribedAtMs < times.approvedAtMs) {
+        return makeDecision(
+          asOf,
+          "indeterminate",
+          "none",
+          observed,
+          [reason("BASELINE_CLAIM_TIME_CONFLICT")],
+          "unknown",
+          null,
+        );
+      }
+      if (
+        (officialOrigin === "synthetic") !==
+        (claimOrigin === "synthetic")
+      ) {
+        return makeDecision(
+          asOf,
+          "indeterminate",
+          "none",
+          observed,
+          [reason("BASELINE_CLAIM_ORIGIN_CONFLICT")],
+          "unknown",
           null,
         );
       }
@@ -768,7 +840,7 @@ export function selectApprovalBaseline(
       "official_post_approval",
       observed,
       reasons,
-      dataOrigin,
+      officialOrigin,
       selection,
     );
   }
@@ -778,11 +850,11 @@ export function selectApprovalBaseline(
   if (!claimTimes.ok) {
     return makeDecision(
       asOf,
-      "indeterminate",
-      "user_claim",
+      claimTimes.status,
+      "none",
       observed,
       claimTimes.reasons,
-      dataOrigin,
+      "unknown",
       null,
     );
   }
@@ -810,7 +882,7 @@ export function selectApprovalBaseline(
     "user_claim",
     observed,
     reasons,
-    dataOrigin,
+    claimOrigin,
     selection,
   );
 }

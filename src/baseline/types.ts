@@ -50,6 +50,8 @@ export type BaselineReasonCode =
   | "BASELINE_MISSING"
   | "BASELINE_DRAFT_EXCLUDED"
   | "BASELINE_DRAFT_AS_BASELINE"
+  | "BASELINE_CLAIM_TIME_CONFLICT"
+  | "BASELINE_CLAIM_ORIGIN_CONFLICT"
   | "OFFICIAL_RECORD_ACCEPTED"
   | "CLAIM_ACCEPTED_NOT_OFFICIAL"
   | "CLAIM_CORROBORATES_OFFICIAL";
@@ -88,18 +90,21 @@ export interface BaselineSelection {
   readonly authorizationProven: false;
 }
 
-export interface BaselineObservedDocuments {
-  readonly officialProvided: boolean;
-  readonly claimProvided: boolean;
-  readonly draftProvided: boolean;
-}
-
 export type BaselineDocumentDataOrigin =
   | "synthetic"
   | "public_source"
   | "user_provided_redacted"
   | "derived"
   | "unknown";
+
+export interface BaselineObservedDocuments {
+  readonly officialProvided: boolean;
+  readonly claimProvided: boolean;
+  readonly draftProvided: boolean;
+  readonly officialDataOrigin: BaselineDocumentDataOrigin | null;
+  readonly claimDataOrigin: BaselineDocumentDataOrigin | null;
+  readonly draftDataOrigin: BaselineDocumentDataOrigin | null;
+}
 
 export interface BaselineDecision {
   readonly ruleSetVersion: typeof BASELINE_RULE_SET_VERSION;
