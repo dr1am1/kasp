@@ -7,7 +7,7 @@ product, a payment client, or a settlement verifier.
 ## Status
 
 This repository contains the D1 project skeleton and incremental offline work
-through D6. The deterministic `review` and `reconcile` CLI commands are not
+through D7. The deterministic `review` and `reconcile` CLI commands are not
 implemented yet. The v1 schemas, synthetic fixtures, and contract tests in this
 repository prove only KASP's own structure and validation behavior. They do
 not prove Passport or CLI runtime behavior.
@@ -51,7 +51,14 @@ D6 supplies the deterministic offline projection of
 whitelist Markdown in `src/review/`; see `docs/review-output.md`. The JSON and
 Markdown serializers share one frozen projection object. D6 is an API-only
 projection: the `review` CLI command remains unwired, no exit-code contract is
-added, and no D7/D8 baseline or reconciliation behavior is implemented.
+added, and no reconciliation behavior is implemented.
+
+D7 supplies the offline deterministic approval-baseline and claim model in
+`src/baseline/`; see `docs/baseline-model.md`. It distinguishes
+`official_post_approval`, `user_claim`, and `none`, rejects drafts as
+baselines, validates exact target/version/time/money/TTL boundaries, and
+exports an API-level exit-code mapping for D8. The `review` and `reconcile`
+CLI commands remain unwired, and no D8 activity reconciliation is implemented.
 
 ## Version fields
 

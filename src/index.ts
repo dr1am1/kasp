@@ -168,3 +168,26 @@ export {
   sanitizeMarkdownText,
   sanitizePlainText,
 } from "./review/sanitize.js";
+export {
+  BASELINE_EXIT_CODES,
+  BASELINE_EXIT_CODE_NAMES,
+  BASELINE_RESERVED_EXIT_CODES,
+  BASELINE_RULE_SET_VERSION,
+  type BaselineDecision,
+  type BaselineDecisionStatus,
+  type BaselineDocumentDataOrigin,
+  type BaselineEvaluationInput,
+  type BaselineExitCode,
+  type BaselineObservedDocuments,
+  type BaselineReason,
+  type BaselineReasonCode,
+  type BaselineReasonSeverity,
+  type BaselineSelection,
+  type BaselineTermsSnapshot,
+  type BaselineType,
+} from "./baseline/types.js";
+export {
+  baselineExitCode,
+  compareBaselineTerms,
+  selectApprovalBaseline,
+} from "./baseline/select.js";

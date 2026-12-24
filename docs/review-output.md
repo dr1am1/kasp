@@ -23,11 +23,12 @@ frozen, and inputs are not mutated.
 ## Scope and CLI status
 
 D6 implements the projection API and its pure-function tests only. It does not
-wire a `review` command, add D7 exit codes, implement approval-baseline models,
-or implement `reconcile`. The existing CLI still reports that `review` and
-`reconcile` are not implemented and exits with code 2. No shell command,
-network call, credential read, account operation, or payment authorization is
-introduced.
+wire a `review` command, implement approval-baseline models, or implement
+`reconcile`; D7 adds the offline baseline model in
+[baseline-model.md](./baseline-model.md). The existing CLI still reports that
+`review` and `reconcile` are not implemented and exits with code 2. No shell
+command, network call, credential read, account operation, or payment
+authorization is introduced.
 
 ## Explicit time, versions, and data origin
 
