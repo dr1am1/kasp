@@ -81,6 +81,7 @@ interface RecordGroup {
   readonly recordId: string;
   readonly representative: UniqueRecord;
   readonly conflict: boolean;
+  readonly occurredAtMs: number;
 }
 
 interface ParsedTimeWindow {
@@ -674,9 +675,14 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
   const redactions = new Set<string>();
   let exportedTimeInvalid = false;
   let exportedTimeFuture = false;
+  let hasUnknownDeclaredScope = false;
 
   for (const page of orderedPages) {
-    declaredScopes.add(pageDeclaredScope(page));
+    const declaredScope = pageDeclaredScope(page);
+    declaredScopes.add(declaredScope);
+    if (declaredScope === "unknown") {
+      hasUnknownDeclaredScope = true;
+    }
     if (typeof page.coverage["recordsOnPage"] !== "number" ||
         page.coverage["recordsOnPage"] !== page.records.length) {
       coverageLimitations.push(
@@ -812,6 +818,20 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       "Provider coverage declarations are mixed.",
     );
   }
+  if (hasUnknownDeclaredScope) {
+    hasIndeterminate = true;
+    coverageLimitations.push("Provider coverage scope is unknown.");
+    addFinding(
+      RECONCILE_RULE_IDS.coverageClaimUnsupported,
+      "warning",
+      "indeterminate",
+      "activity-page",
+      "/coverage/declaredScope",
+      "activity-page",
+      "/coverage/declaredScope",
+      "Provider coverage scope is unknown.",
+    );
+  }
   if (providerCoverageClaim === "complete") {
     const uniquePageNumbers = [...new Set(orderedPages.map((p) => p.pageNumber))];
     const maxPage = Math.max(...uniquePageNumbers);
@@ -917,20 +937,6 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         );
       }
     }
-    if (providerCoverageClaim === "none" && orderedPages.length > 0) {
-      coverageLimitations.push("Provider coverage scope is unknown.");
-      hasIndeterminate = true;
-      addFinding(
-        RECONCILE_RULE_IDS.coverageClaimUnsupported,
-        "warning",
-        "indeterminate",
-        "activity-page",
-        "/coverage/declaredScope",
-        "activity-page",
-        "/coverage/declaredScope",
-        "Provider coverage scope is unknown.",
-      );
-    }
     const totals = orderedPages
       .map(pageTotalRecords)
       .filter((value): value is number => value !== undefined);
@@ -962,8 +968,13 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
     );
   }
 
-  // Group by event ID so exact duplicates are counted once and conflicting
-  // duplicates are excluded from deterministic spend and difference checks.
+  let observedMappedCount = 0;
+  let observedUnmapped = false;
+  const allRecordIds = new Set<string>();
+
+  // First qualify each occurrence for source and time trust. Only qualified
+  // candidates enter duplicate/conflict grouping, so an untrusted page cannot
+  // overwrite a trusted record's discrepancy.
   const groupedRecords = new Map<string, UniqueRecord[]>();
   let rawRecordCount = 0;
   for (const page of orderedPages) {
@@ -973,8 +984,83 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       if (!isRecord(item) || typeof item["recordId"] !== "string") {
         continue;
       }
-      const existing = groupedRecords.get(item["recordId"]);
+      allRecordIds.add(item["recordId"]);
       const occurrence = Object.freeze({ page, record: item, recordIndex });
+      const status = item["status"];
+      if (status === "failed") {
+        reportLimitations.push(
+          "Failed activity records were excluded from spend checks.",
+        );
+        continue;
+      }
+      if (status !== "observed") {
+        hasIndeterminate = true;
+        observedUnmapped = true;
+        addFinding(
+          RECONCILE_RULE_IDS.recordStatus,
+          "warning",
+          "indeterminate",
+          "activity-page",
+          `/records/${recordIndex}/status`,
+          pageSourceId(page),
+          `/records/${recordIndex}/status`,
+          "Activity record status is unknown or missing.",
+        );
+        continue;
+      }
+      if (!trustedPages.has(page)) {
+        observedUnmapped = true;
+        continue;
+      }
+      const occurredAtMs = parseStrictUtcTimestamp(item["occurredAt"]);
+      if (occurredAtMs === undefined) {
+        addFinding(
+          RECONCILE_RULE_IDS.timeWindow,
+          "error",
+          "unsupported",
+          "activity-page",
+          `/records/${recordIndex}/occurredAt`,
+          pageSourceId(page),
+          `/records/${recordIndex}/occurredAt`,
+          "Activity record timestamp is invalid.",
+        );
+        observedUnmapped = true;
+        continue;
+      }
+      if (asOfMs !== undefined && occurredAtMs > asOfMs) {
+        hasIndeterminate = true;
+        observedUnmapped = true;
+        addFinding(
+          RECONCILE_RULE_IDS.timeWindow,
+          "warning",
+          "indeterminate",
+          "activity-page",
+          `/records/${recordIndex}/occurredAt`,
+          pageSourceId(page),
+          `/records/${recordIndex}/occurredAt`,
+          "Activity record timestamp is later than the analysis time.",
+        );
+        continue;
+      }
+      if (
+        page.exportedAtMs !== undefined &&
+        occurredAtMs > page.exportedAtMs
+      ) {
+        hasIndeterminate = true;
+        observedUnmapped = true;
+        addFinding(
+          RECONCILE_RULE_IDS.timeWindow,
+          "error",
+          "indeterminate",
+          pageSourceId(page),
+          "/source/exportedAt",
+          pageSourceId(page),
+          `/records/${recordIndex}/occurredAt`,
+          "Activity record occurred after its page export time.",
+        );
+        continue;
+      }
+      const existing = groupedRecords.get(item["recordId"]);
       if (existing === undefined) {
         groupedRecords.set(item["recordId"], [occurrence]);
       } else {
@@ -998,6 +1084,10 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
   for (const [recordId, occurrences] of groupedRecords) {
     const first = occurrences[0];
     if (first === undefined) continue;
+    const occurredAtMs = parseStrictUtcTimestamp(
+      first.record["occurredAt"],
+    );
+    if (occurredAtMs === undefined) continue;
     if (occurrences.length > 1) {
       const distinctForms = new Set(
         occurrences.map((item) => canonicalJson(item.record)),
@@ -1040,11 +1130,12 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           recordId,
           representative: first,
           conflict: false,
+          occurredAtMs,
         }),
       );
     }
   }
-  const recordsExamined = Math.min(groupedRecords.size, MAX_RECORDS);
+  const recordsExamined = Math.min(allRecordIds.size, MAX_RECORDS);
 
   // A complete claim must agree with the deduplicated record count.
   if (providerCoverageClaim === "complete") {
@@ -1124,9 +1215,6 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       "No usable baseline was selected; no official or claim compliance conclusion is possible.",
     );
   }
-
-  let observedMappedCount = 0;
-  let observedUnmapped = false;
 
   if (
     baseline.status === "resolved" &&
@@ -1320,33 +1408,6 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       }
       for (const group of recordGroups) {
         const item = group.representative;
-        if (!trustedPages.has(item.page)) {
-          observedUnmapped = true;
-          continue;
-        }
-        const status = item.record["status"];
-        if (status === "failed") {
-          reportLimitations.push(
-            "Failed activity records were excluded from spend checks.",
-          );
-          continue;
-        }
-        if (status !== "observed") {
-          hasIndeterminate = true;
-          observedUnmapped = true;
-          addFinding(
-            RECONCILE_RULE_IDS.recordStatus,
-            "warning",
-            "indeterminate",
-            "activity-page",
-            `/records/${item.recordIndex}/status`,
-            pageSourceId(item.page),
-            `/records/${item.recordIndex}/status`,
-            "Activity record status is unknown or missing.",
-          );
-          continue;
-        }
-
         const serviceId = item.record["serviceId"];
         const sessionId = item.record["sessionId"];
         let associated = true;
@@ -1390,6 +1451,33 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           continue;
         }
 
+        const occurredAtMs = group.occurredAtMs;
+        let recordTimeTrusted = true;
+        if (effectiveWindow !== undefined) {
+          const before = occurredAtMs < effectiveWindow.fromMs;
+          const after = effectiveWindow.inclusiveEnd
+            ? occurredAtMs > effectiveWindow.toMs
+            : occurredAtMs >= effectiveWindow.toMs;
+          if (before || after) {
+            observedUnmapped = true;
+            recordTimeTrusted = false;
+            addFinding(
+              RECONCILE_RULE_IDS.timeWindow,
+              "error",
+              "discrepancy",
+              effectiveWindow.expectedSourceId,
+              effectiveWindow.expectedPath,
+              pageSourceId(item.page),
+              `/records/${item.recordIndex}/occurredAt`,
+              "Activity record time is outside the effective time window.",
+            );
+          }
+        }
+        if (!recordTimeTrusted) {
+          continue;
+        }
+        observedTimesMs.push(occurredAtMs);
+
         const paymentSource = item.record["paymentSource"];
         if (paymentSource === "undetermined") {
           hasIndeterminate = true;
@@ -1417,82 +1505,6 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
             `/records/${item.recordIndex}/paymentSource`,
             "Activity payment source differs from the baseline.",
           );
-        }
-
-        let recordTimeTrusted = true;
-        const occurredAtMs = parseStrictUtcTimestamp(
-          item.record["occurredAt"],
-        );
-        if (occurredAtMs === undefined) {
-          addFinding(
-            RECONCILE_RULE_IDS.timeWindow,
-            "error",
-            "unsupported",
-            "activity-page",
-            `/records/${item.recordIndex}/occurredAt`,
-            pageSourceId(item.page),
-            `/records/${item.recordIndex}/occurredAt`,
-            "Activity record timestamp is invalid.",
-          );
-          observedUnmapped = true;
-          recordTimeTrusted = false;
-        } else if (occurredAtMs > asOfMs) {
-          hasIndeterminate = true;
-          observedUnmapped = true;
-          recordTimeTrusted = false;
-          addFinding(
-            RECONCILE_RULE_IDS.timeWindow,
-            "warning",
-            "indeterminate",
-            "activity-page",
-            `/records/${item.recordIndex}/occurredAt`,
-            pageSourceId(item.page),
-            `/records/${item.recordIndex}/occurredAt`,
-            "Activity record timestamp is later than the analysis time.",
-          );
-        } else if (
-          item.page.exportedAtMs !== undefined &&
-          occurredAtMs > item.page.exportedAtMs
-        ) {
-          hasIndeterminate = true;
-          observedUnmapped = true;
-          recordTimeTrusted = false;
-          addFinding(
-            RECONCILE_RULE_IDS.timeWindow,
-            "error",
-            "indeterminate",
-            pageSourceId(item.page),
-            "/source/exportedAt",
-            pageSourceId(item.page),
-            `/records/${item.recordIndex}/occurredAt`,
-            "Activity record occurred after its page export time.",
-          );
-        } else if (effectiveWindow !== undefined) {
-          const before = occurredAtMs < effectiveWindow.fromMs;
-          const after = effectiveWindow.inclusiveEnd
-            ? occurredAtMs > effectiveWindow.toMs
-            : occurredAtMs >= effectiveWindow.toMs;
-          if (before || after) {
-            observedUnmapped = true;
-            recordTimeTrusted = false;
-            addFinding(
-              RECONCILE_RULE_IDS.timeWindow,
-              "error",
-              "discrepancy",
-              effectiveWindow.expectedSourceId,
-              effectiveWindow.expectedPath,
-              pageSourceId(item.page),
-              `/records/${item.recordIndex}/occurredAt`,
-              "Activity record time is outside the effective time window.",
-            );
-          } else {
-            observedTimesMs.push(occurredAtMs);
-          }
-        } else {
-          observedTimesMs.push(occurredAtMs);
-        }
-        if (!recordTimeTrusted) {
-          continue;
         }
         if (binding === undefined) {
           continue;

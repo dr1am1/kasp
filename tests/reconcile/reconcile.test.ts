@@ -473,6 +473,65 @@ test("conflicting duplicate record IDs are excluded regardless of order", async 
   assert.ok(hasRule(trusted, RECONCILE_RULE_IDS.perCallLimit));
 });
 
+test("untrusted duplicate pages cannot hide or manufacture a trusted discrepancy", async () => {
+  const official = await officialBaseline();
+  const trustedRecord = withAtomicAmount(
+    makeRecord("cross-source-id"),
+    "300000",
+  );
+  const untrustedSame = clone(trustedRecord);
+  const untrustedLow = withAtomicAmount(trustedRecord, "125000");
+
+  const trustedPage = makePage(1, [trustedRecord]);
+  const untrustedPage = makePage(2, [untrustedSame]);
+  untrustedPage["dataOrigin"] = "user_provided_redacted";
+
+  for (const pages of [
+    [trustedPage, untrustedPage],
+    [untrustedPage, trustedPage],
+  ]) {
+    const output = await reconcile({
+      official,
+      activityPages: pages,
+      scope: defaultScope(),
+    });
+    await assertSchemaValid(output);
+    assert.equal(output.conclusion, "discrepancy_detected");
+    assert.equal(output.exitCode, 1);
+    assert.ok(hasRule(output, RECONCILE_RULE_IDS.perCallLimit));
+    assert.ok(hasRule(output, RECONCILE_RULE_IDS.sourceIssue));
+  }
+
+  const trustedLowPage = makePage(1, [trustedRecord]);
+  const untrustedLowPage = makePage(2, [untrustedLow]);
+  untrustedLowPage["dataOrigin"] = "user_provided_redacted";
+  const lowOutput = await reconcile({
+    official,
+    activityPages: [trustedLowPage, untrustedLowPage],
+    scope: defaultScope(),
+  });
+  assert.equal(lowOutput.conclusion, "discrepancy_detected");
+  assert.ok(hasRule(lowOutput, RECONCILE_RULE_IDS.perCallLimit));
+
+  const earlyExportPage = makePage(1, [trustedRecord]);
+  (earlyExportPage["source"] as Record<string, unknown>)["exportedAt"] =
+    "2026-12-17T01:00:00Z";
+  const lateExportPage = makePage(2, [clone(trustedRecord)]);
+  for (const pages of [
+    [earlyExportPage, lateExportPage],
+    [lateExportPage, earlyExportPage],
+  ]) {
+    const output = await reconcile({
+      official,
+      activityPages: pages,
+      scope: defaultScope(),
+    });
+    assert.equal(output.conclusion, "discrepancy_detected");
+    assert.ok(hasRule(output, RECONCILE_RULE_IDS.perCallLimit));
+    assert.ok(hasRule(output, RECONCILE_RULE_IDS.timeWindow));
+  }
+});
+
 test("lower-bound total exceedance survives unassociated records", async () => {
   const official = await officialBaseline();
   (official["terms"] as Record<string, unknown>)["perCallLimit"] = "0.25";
@@ -602,6 +661,43 @@ test("page export contradictions and claim TTL/query-window conflicts stay indet
   );
 });
 
+test("untrusted export-time records cannot prove payment-source discrepancies alone", async () => {
+  const official = await officialBaseline();
+  const untrustedPage = makePage(1, [
+    makeRecord("after-export-allowance", {
+      occurredAt: "2026-12-17T01:10:00Z",
+      paymentSource: "allowance",
+    }),
+  ]);
+  (untrustedPage["source"] as Record<string, unknown>)["exportedAt"] =
+    "2026-12-17T01:00:00Z";
+  const untrusted = await reconcile({
+    official,
+    activityPages: [untrustedPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(untrusted);
+  assert.equal(untrusted.conclusion, "indeterminate");
+  assert.equal(untrusted.exitCode, 3);
+  assert.equal(
+    hasRule(untrusted, RECONCILE_RULE_IDS.paymentSource),
+    false,
+  );
+
+  const bindinglessPage = makePage(1, [
+    makeRecord("bindingless-allowance", { paymentSource: "allowance" }),
+  ]);
+  const bindingless = await reconcile({
+    official,
+    activityPages: [bindinglessPage],
+    scope: { ...defaultScope(), assetBindings: [] },
+  });
+  await assertSchemaValid(bindingless);
+  assert.equal(bindingless.conclusion, "discrepancy_detected");
+  assert.equal(bindingless.exitCode, 1);
+  assert.ok(hasRule(bindingless, RECONCILE_RULE_IDS.paymentSource));
+});
+
 test("synthetic and non-synthetic provenance is isolated in both directions and across pages", async () => {
   const syntheticOfficial = await officialBaseline();
   const syntheticOfficialOverLimit = clone(syntheticOfficial);
@@ -711,6 +807,60 @@ test("coverage declaration mixing and missing nextCursor are indeterminate", asy
       entry.includes("without a nextCursor"),
     ),
   );
+});
+
+test("unknown declared scope cannot pass and still yields to trusted discrepancies", async () => {
+  const official = await officialBaseline();
+  const unknownPage = makePage(1, [makeRecord("unknown-scope-a")], {
+    declaredScope: "unknown",
+  });
+  const subsetPage = makePage(2, [makeRecord("unknown-scope-b")], {
+    declaredScope: "subset",
+  });
+  const output = await reconcile({
+    official,
+    activityPages: [unknownPage, subsetPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(output);
+  assert.equal(output.conclusion, "indeterminate");
+  assert.equal(output.exitCode, 3);
+  assert.ok(hasRule(output, RECONCILE_RULE_IDS.coverageClaimUnsupported));
+
+  const unknownComplete = makePage(1, [makeRecord("unknown-complete-a")], {
+    declaredScope: "unknown",
+  });
+  const completePage = makePage(2, [makeRecord("unknown-complete-b")], {
+    declaredScope: "declared_complete_by_provider",
+    totalRecords: 2,
+    hasNextPage: false,
+  });
+  const unknownCompleteOutput = await reconcile({
+    official,
+    activityPages: [unknownComplete, completePage],
+    scope: defaultScope(),
+  });
+  assert.equal(unknownCompleteOutput.conclusion, "indeterminate");
+  assert.ok(
+    hasRule(
+      unknownCompleteOutput,
+      RECONCILE_RULE_IDS.coverageClaimUnsupported,
+    ),
+  );
+
+  const overLimitOfficial = await officialBaseline();
+  (overLimitOfficial["terms"] as Record<string, unknown>)["perCallLimit"] =
+    "0.10";
+  const trustedOver = makePage(2, [makeRecord("trusted-over")]);
+  const priority = await reconcile({
+    official: overLimitOfficial,
+    activityPages: [unknownPage, trustedOver],
+    scope: defaultScope(),
+  });
+  assert.equal(priority.conclusion, "discrepancy_detected");
+  assert.equal(priority.exitCode, 1);
+  assert.ok(hasRule(priority, RECONCILE_RULE_IDS.perCallLimit));
+  assert.ok(hasRule(priority, RECONCILE_RULE_IDS.coverageClaimUnsupported));
 });
 
 test("coverage metadata defects are detected and never pass", async () => {

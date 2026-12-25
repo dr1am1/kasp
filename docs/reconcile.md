@@ -65,6 +65,12 @@ Rules:
 - Checks are decoupled: a missing asset binding blocks only amount comparison;
   associated records are still checked for payment source and time. Unknown or
   unassociated records are not used to report false source/amount mismatches.
+- Source and time qualification is evaluated per occurrence before duplicate
+  grouping. A record on an incompatible-provenance page or a page whose
+  `exportedAt` precedes `occurredAt` is excluded from trusted spend and
+  difference checks and cannot overwrite or manufacture a trusted discrepancy.
+  Payment-source discrepancies are only derived from time-trusted, associated
+  records; an untrusted record alone yields `indeterminate`.
 - Asset comparison requires exact `chain`, `assetId`, and `decimals` equality.
   A matching `symbol` is ignored and never used to infer conversion.
 - Atomic amounts are converted with exact decimal arithmetic; per-call and
@@ -122,9 +128,11 @@ Checks include:
 - Page record count versus `recordsOnPage`; `totalRecords` changes, missing
   totals for a complete claim, and totals smaller than the examined records.
 - `truncated`, `hasNextPage`, and missing `nextCursor` whenever a page
-  declares a next page; `declaredScope: unknown` is `indeterminate`, and mixed
-  `subset`/`declared_complete_by_provider` declarations are treated as a
-  subset with an `indeterminate` finding.
+  declares a next page; any page with `declaredScope: unknown` is
+  `indeterminate` (even when other pages declare `subset` or complete), and
+  mixed `subset`/`declared_complete_by_provider` declarations are treated as a
+  subset with an `indeterminate` finding. A trusted discrepancy still takes
+  priority over these coverage gaps.
 - Provider consistency, `source.exportedAt` validity/future time, and
   `redaction` state (`partial` is limited to visible fields; `unknown` is
   indeterminate).
@@ -133,6 +141,10 @@ Checks include:
   sharing an ID are excluded from deterministic spend and difference checks
   regardless of page/order, while other trusted records continue to be
   checked. Duplicate events never inflate spend totals.
+- Grouping happens after source/time qualification, so untrusted duplicate
+  occurrences are ignored rather than becoming the group representative.
+  Coverage counts still reflect all unique record IDs, and global source/time
+  anomalies remain reported.
 
 ## Findings, privacy, and bounds
 
