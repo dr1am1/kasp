@@ -120,6 +120,15 @@ function makeRecord(
   };
 }
 
+function withAtomicAmount(
+  record: Record<string, unknown>,
+  atomicAmount: string,
+): Record<string, unknown> {
+  const copy = clone(record);
+  (copy["amount"] as Record<string, unknown>)["atomicAmount"] = atomicAmount;
+  return copy;
+}
+
 interface ReconcileOverrides {
   readonly official?: unknown;
   readonly claim?: unknown;
@@ -298,6 +307,8 @@ test("payment source mismatch and time-window violations are discrepancies", asy
   const latePage = makePage(1, [
     makeRecord("late-event", { occurredAt: "2026-12-17T05:00:00Z" }),
   ]);
+  (latePage["source"] as Record<string, unknown>)["exportedAt"] =
+    "2026-12-17T05:30:00Z";
   const lateOutput = await reconcile({
     official: await officialBaseline(),
     activityPages: [latePage],
@@ -326,6 +337,8 @@ test("TTL window boundaries are exact and sub-millisecond record times are unsup
   const endPage = makePage(1, [
     makeRecord("window-end", { occurredAt: "2026-12-17T04:00:00Z" }),
   ]);
+  (endPage["source"] as Record<string, unknown>)["exportedAt"] =
+    "2026-12-17T04:00:00Z";
   const endOutput = await reconcile({
     official,
     activityPages: [endPage],
@@ -402,6 +415,302 @@ test("duplicate pages and duplicate events are not double counted", async () => 
   assert.equal(duplicateEvent.conclusion, "indeterminate");
   assert.ok(hasRule(duplicateEvent, RECONCILE_RULE_IDS.duplicateEvent));
   assert.equal(hasRule(duplicateEvent, RECONCILE_RULE_IDS.totalLimit), false);
+});
+
+test("conflicting duplicate record IDs are excluded regardless of order", async () => {
+  const official = await officialBaseline();
+  const low = makeRecord("conflicting-id");
+  const high = withAtomicAmount(low, "300000");
+
+  for (const records of [
+    [low, high],
+    [high, low],
+  ]) {
+    const page = makePage(1, records);
+    const output = await reconcile({
+      official,
+      activityPages: [page],
+      scope: defaultScope(),
+    });
+    await assertSchemaValid(output);
+    assert.equal(output.conclusion, "indeterminate");
+    assert.equal(output.exitCode, 3);
+    assert.ok(hasRule(output, RECONCILE_RULE_IDS.duplicateEvent));
+    assert.equal(hasRule(output, RECONCILE_RULE_IDS.perCallLimit), false);
+    assert.equal(hasRule(output, RECONCILE_RULE_IDS.totalLimit), false);
+  }
+
+  const crossPageA = makePage(1, [low]);
+  const crossPageB = makePage(2, [high]);
+  for (const pages of [
+    [crossPageA, crossPageB],
+    [crossPageB, crossPageA],
+  ]) {
+    const output = await reconcile({
+      official,
+      activityPages: pages,
+      scope: defaultScope(),
+    });
+    await assertSchemaValid(output);
+    assert.equal(output.conclusion, "indeterminate");
+    assert.ok(hasRule(output, RECONCILE_RULE_IDS.duplicateEvent));
+    assert.equal(hasRule(output, RECONCILE_RULE_IDS.perCallLimit), false);
+  }
+
+  const trustedOverLimit = withAtomicAmount(
+    makeRecord("trusted-over-limit"),
+    "300000",
+  );
+  const mixedPage = makePage(1, [low, high, trustedOverLimit]);
+  const trusted = await reconcile({
+    official,
+    activityPages: [mixedPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(trusted);
+  assert.equal(trusted.conclusion, "discrepancy_detected");
+  assert.equal(trusted.exitCode, 1);
+  assert.ok(hasRule(trusted, RECONCILE_RULE_IDS.perCallLimit));
+});
+
+test("lower-bound total exceedance survives unassociated records", async () => {
+  const official = await officialBaseline();
+  (official["terms"] as Record<string, unknown>)["perCallLimit"] = "0.25";
+  (official["terms"] as Record<string, unknown>)["totalLimit"] = "0.25";
+  const page = makePage(1, [
+    makeRecord("lower-1"),
+    makeRecord("lower-2"),
+    makeRecord("lower-3"),
+    makeRecord("unassociated-allowance", {
+      sessionId: "other-session",
+      paymentSource: "allowance",
+    }),
+  ]);
+  const output = await reconcile({
+    official,
+    activityPages: [page],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(output);
+  assert.equal(output.conclusion, "discrepancy_detected");
+  assert.equal(output.exitCode, 1);
+  assert.ok(hasRule(output, RECONCILE_RULE_IDS.totalLimit));
+  assert.equal(hasRule(output, RECONCILE_RULE_IDS.paymentSource), false);
+  assert.ok(
+    output.report.limitations.some((entry) =>
+      entry.includes("reported total is a lower bound"),
+    ),
+  );
+});
+
+test("missing asset binding still checks associated payment source and time", async () => {
+  const official = await officialBaseline();
+  const page = makePage(1, [
+    makeRecord("bindingless-source", { paymentSource: "allowance" }),
+  ]);
+  const output = await reconcile({
+    official,
+    activityPages: [page],
+    scope: { ...defaultScope(), assetBindings: [] },
+  });
+  await assertSchemaValid(output);
+  assert.equal(output.conclusion, "discrepancy_detected");
+  assert.equal(output.exitCode, 1);
+  assert.ok(hasRule(output, RECONCILE_RULE_IDS.paymentSource));
+  assert.ok(hasRule(output, RECONCILE_RULE_IDS.assetMismatch));
+  assert.equal(hasRule(output, RECONCILE_RULE_IDS.perCallLimit), false);
+
+  const unassociatedPage = makePage(1, [
+    makeRecord("unassociated-source", {
+      sessionId: "other-session",
+      paymentSource: "allowance",
+    }),
+  ]);
+  const unassociated = await reconcile({
+    official,
+    activityPages: [unassociatedPage],
+    scope: defaultScope(),
+  });
+  assert.equal(unassociated.conclusion, "indeterminate");
+  assert.equal(hasRule(unassociated, RECONCILE_RULE_IDS.paymentSource), false);
+
+  const claim = await fixture("valid/approval-claim.json");
+  const claimPage = makePage(1, [
+    makeRecord("claim-source", { paymentSource: "allowance" }),
+  ]);
+  const claimOutput = await reconcile({
+    claim,
+    activityPages: [claimPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(claimOutput);
+  assert.equal(claimOutput.conclusion, "discrepancy_detected");
+  assert.ok(hasRule(claimOutput, RECONCILE_RULE_IDS.paymentSource));
+  assert.ok(hasRule(claimOutput, RECONCILE_RULE_IDS.timeWindow));
+});
+
+test("page export contradictions and claim TTL/query-window conflicts stay indeterminate", async () => {
+  const official = await officialBaseline();
+  (official["terms"] as Record<string, unknown>)["perCallLimit"] = "0.10";
+  const exportContradictionPage = makePage(1, [
+    makeRecord("after-export", { occurredAt: "2026-12-17T02:30:00Z" }),
+  ]);
+  const exportContradiction = await reconcile({
+    official,
+    activityPages: [exportContradictionPage],
+    scope: defaultScope(),
+    asOf: "2026-12-17T03:00:00Z",
+  });
+  await assertSchemaValid(exportContradiction);
+  assert.equal(exportContradiction.conclusion, "indeterminate");
+  assert.ok(hasRule(exportContradiction, RECONCILE_RULE_IDS.timeWindow));
+  assert.equal(
+    hasRule(exportContradiction, RECONCILE_RULE_IDS.perCallLimit),
+    false,
+  );
+
+  const claim = await fixture("valid/approval-claim.json");
+  const claimPage = makePage(1, [
+    makeRecord("claim-span-1", { occurredAt: "2026-12-17T00:20:00Z" }),
+    makeRecord("claim-span-2", { occurredAt: "2026-12-17T01:30:00Z" }),
+  ]);
+  const claimOutput = await reconcile({
+    claim,
+    activityPages: [claimPage],
+    scope: {
+      ...defaultScope(),
+      timeWindow: {
+        from: "2026-12-17T00:00:00Z",
+        to: "2026-12-17T02:00:00Z",
+      },
+    },
+    asOf: "2026-12-17T02:05:00Z",
+  });
+  await assertSchemaValid(claimOutput);
+  assert.equal(claimOutput.conclusion, "indeterminate");
+  assert.ok(hasRule(claimOutput, RECONCILE_RULE_IDS.timeWindow));
+  assert.ok(
+    claimOutput.report.limitations.some((entry) =>
+      entry.includes("cannot widen the baseline TTL"),
+    ),
+  );
+  assert.equal(
+    claimOutput.report.findings.some(
+      (finding) => finding.expectedSource.evidencePath === "/expiresAt",
+    ),
+    false,
+  );
+});
+
+test("synthetic and non-synthetic provenance is isolated in both directions and across pages", async () => {
+  const syntheticOfficial = await officialBaseline();
+  const syntheticOfficialOverLimit = clone(syntheticOfficial);
+  (syntheticOfficialOverLimit["terms"] as Record<string, unknown>)[
+    "perCallLimit"
+  ] = "0.10";
+  const userPage = makePage(1, [makeRecord("user-page-event")]);
+  userPage["dataOrigin"] = "user_provided_redacted";
+  const syntheticVsUser = await reconcile({
+    official: syntheticOfficialOverLimit,
+    activityPages: [userPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(syntheticVsUser);
+  assert.equal(syntheticVsUser.conclusion, "indeterminate");
+  assert.equal(syntheticVsUser.report.dataOrigin, "derived");
+  assert.ok(hasRule(syntheticVsUser, RECONCILE_RULE_IDS.sourceIssue));
+  assert.equal(
+    hasRule(syntheticVsUser, RECONCILE_RULE_IDS.perCallLimit),
+    false,
+  );
+
+  const userOfficial = clone(syntheticOfficial);
+  userOfficial["dataOrigin"] = "user_provided_redacted";
+  const syntheticPage = makePage(1, [makeRecord("synthetic-page-event")]);
+  const userVsSynthetic = await reconcile({
+    official: userOfficial,
+    activityPages: [syntheticPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(userVsSynthetic);
+  assert.equal(userVsSynthetic.conclusion, "indeterminate");
+  assert.ok(hasRule(userVsSynthetic, RECONCILE_RULE_IDS.sourceIssue));
+
+  const mixedOfficial = clone(syntheticOfficial);
+  (mixedOfficial["terms"] as Record<string, unknown>)["perCallLimit"] =
+    "0.20";
+  (mixedOfficial["terms"] as Record<string, unknown>)["totalLimit"] = "0.20";
+  const trustedSyntheticPage = makePage(1, [makeRecord("mixed-synthetic")]);
+  const isolatedUserPage = makePage(2, [makeRecord("mixed-user")]);
+  isolatedUserPage["dataOrigin"] = "user_provided_redacted";
+  const mixed = await reconcile({
+    official: mixedOfficial,
+    activityPages: [trustedSyntheticPage, isolatedUserPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(mixed);
+  assert.equal(mixed.conclusion, "indeterminate");
+  assert.ok(hasRule(mixed, RECONCILE_RULE_IDS.sourceIssue));
+  assert.equal(
+    mixed.report.findings.some(
+      (finding) =>
+        finding.ruleId === RECONCILE_RULE_IDS.totalLimit &&
+        finding.severity === "error",
+    ),
+    false,
+  );
+
+  const matchingUserPage = makePage(1, [makeRecord("matching-user")]);
+  matchingUserPage["dataOrigin"] = "user_provided_redacted";
+  const matching = await reconcile({
+    official: userOfficial,
+    activityPages: [matchingUserPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(matching);
+  assert.equal(matching.conclusion, "no_discrepancy_in_covered_fields");
+  assert.equal(matching.report.dataOrigin, "user_provided_redacted");
+  assert.equal(hasRule(matching, RECONCILE_RULE_IDS.sourceIssue), false);
+});
+
+test("coverage declaration mixing and missing nextCursor are indeterminate", async () => {
+  const official = await officialBaseline();
+  const completePage = makePage(1, [makeRecord("mix-scope-1")], {
+    declaredScope: "declared_complete_by_provider",
+    totalRecords: 2,
+    hasNextPage: true,
+    nextCursor: "next",
+  });
+  const subsetPage = makePage(2, [makeRecord("mix-scope-2")], {
+    declaredScope: "subset",
+    totalRecords: 2,
+    hasNextPage: false,
+  });
+  const mixedScope = await reconcile({
+    official,
+    activityPages: [completePage, subsetPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(mixedScope);
+  assert.equal(mixedScope.conclusion, "indeterminate");
+  assert.ok(hasRule(mixedScope, RECONCILE_RULE_IDS.coverageClaimUnsupported));
+
+  const missingCursorPage = makePage(1, [makeRecord("cursor-missing")], {
+    hasNextPage: true,
+  });
+  const missingCursor = await reconcile({
+    official,
+    activityPages: [missingCursorPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(missingCursor);
+  assert.equal(missingCursor.conclusion, "indeterminate");
+  assert.ok(hasRule(missingCursor, RECONCILE_RULE_IDS.coverageClaimUnsupported));
+  assert.ok(
+    missingCursor.report.coverage.limitations.some((entry) =>
+      entry.includes("without a nextCursor"),
+    ),
+  );
 });
 
 test("coverage metadata defects are detected and never pass", async () => {
@@ -613,6 +922,8 @@ test("claim time window must be explicit and is not inferred from transcription 
   const latePage = makePage(1, [
     makeRecord("claim-late", { occurredAt: "2026-12-17T02:30:00Z" }),
   ]);
+  (latePage["source"] as Record<string, unknown>)["exportedAt"] =
+    "2026-12-17T02:45:00Z";
   const outside = await reconcile({
     claim,
     activityPages: [latePage],
@@ -628,6 +939,13 @@ test("claim time window must be explicit and is not inferred from transcription 
   await assertSchemaValid(outside);
   assert.equal(outside.conclusion, "discrepancy_detected");
   assert.ok(hasRule(outside, RECONCILE_RULE_IDS.timeWindow));
+  assert.ok(
+    outside.report.findings.some(
+      (finding) =>
+        finding.ruleId === RECONCILE_RULE_IDS.timeWindow &&
+        finding.expectedSource.evidencePath === "/scope/timeWindow",
+    ),
+  );
 });
 
 test("missing, unknown, or failed records are handled conservatively", async () => {

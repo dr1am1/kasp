@@ -68,6 +68,7 @@ interface ValidPage {
   readonly coverage: Record<string, unknown>;
   readonly source: Record<string, unknown>;
   readonly dataOrigin: BaselineDocumentDataOrigin;
+  readonly exportedAtMs: number | undefined;
 }
 
 interface UniqueRecord {
@@ -76,10 +77,18 @@ interface UniqueRecord {
   readonly recordIndex: number;
 }
 
+interface RecordGroup {
+  readonly recordId: string;
+  readonly representative: UniqueRecord;
+  readonly conflict: boolean;
+}
+
 interface ParsedTimeWindow {
   readonly fromMs: number;
   readonly toMs: number;
   readonly inclusiveEnd: boolean;
+  readonly expectedSourceId: string;
+  readonly expectedPath: string;
 }
 
 interface ParsedScope {
@@ -143,6 +152,37 @@ function validDataOrigin(value: unknown): BaselineDocumentDataOrigin {
     DATA_ORIGINS.includes(value as BaselineDocumentDataOrigin)
     ? (value as BaselineDocumentDataOrigin)
     : "unknown";
+}
+
+function originClass(
+  origin: BaselineDocumentDataOrigin,
+): "synthetic" | "non_synthetic" | "unknown" {
+  if (origin === "unknown") return "unknown";
+  return origin === "synthetic" ? "synthetic" : "non_synthetic";
+}
+
+function originsCompatible(
+  left: BaselineDocumentDataOrigin,
+  right: BaselineDocumentDataOrigin,
+): boolean {
+  if (left === "unknown" || right === "unknown") {
+    return false;
+  }
+  return originClass(left) === originClass(right);
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort(compareStrings);
+    return `{${keys
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`)
+      .join(",")}}`;
+  }
+  const serialized = JSON.stringify(value);
+  return serialized === undefined ? "null" : serialized;
 }
 
 function formatAtomicDecimal(atomicAmount: string, decimals: number): string {
@@ -279,7 +319,13 @@ function parseScope(
     if (toMs > asOfMs) {
       return { ok: false, reason: "time_future" };
     }
-    timeWindow = Object.freeze({ fromMs, toMs, inclusiveEnd: true });
+    timeWindow = Object.freeze({
+      fromMs,
+      toMs,
+      inclusiveEnd: true,
+      expectedSourceId: "scope-evidence",
+      expectedPath: "/scope/timeWindow",
+    });
   }
   return {
     ok: true,
@@ -524,6 +570,7 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           coverage,
           source,
           dataOrigin: validDataOrigin(rawPage["dataOrigin"]),
+          exportedAtMs: parseStrictUtcTimestamp(source["exportedAt"]),
         }),
       );
     }
@@ -553,6 +600,54 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       ? pageComparison
       : left.inputIndex - right.inputIndex;
   });
+
+  // Provenance isolation: synthetic and non-synthetic sources are never
+  // corroborated or accumulated across the boundary.
+  const pageOriginClasses = new Set(
+    orderedPages.map((page) => originClass(page.dataOrigin)),
+  );
+  const mixedPageOrigins =
+    pageOriginClasses.has("synthetic") &&
+    pageOriginClasses.has("non_synthetic");
+  if (mixedPageOrigins) {
+    hasIndeterminate = true;
+    coverageLimitations.push(
+      "Synthetic and non-synthetic activity pages were mixed and were not accumulated across sources.",
+    );
+    addFinding(
+      RECONCILE_RULE_IDS.sourceIssue,
+      "error",
+      "indeterminate",
+      "activity-page",
+      "/dataOrigin",
+      "activity-page",
+      "/dataOrigin",
+      "Synthetic and non-synthetic activity pages cannot be mixed or accumulated.",
+    );
+  }
+  const trustedPages = new Set<ValidPage>();
+  if (baseline.selected !== null) {
+    for (const page of orderedPages) {
+      if (originsCompatible(baseline.dataOrigin, page.dataOrigin)) {
+        trustedPages.add(page);
+      } else {
+        hasIndeterminate = true;
+        coverageLimitations.push(
+          "Activity pages with provenance incompatible with the baseline were isolated and not accumulated.",
+        );
+        addFinding(
+          RECONCILE_RULE_IDS.sourceIssue,
+          "error",
+          "indeterminate",
+          "baseline",
+          "/dataOrigin",
+          pageSourceId(page),
+          "/dataOrigin",
+          "Activity page provenance is incompatible with the baseline and was isolated.",
+        );
+      }
+    }
+  }
 
   const pageCounts = new Map<number, number>();
   for (const page of orderedPages) {
@@ -604,11 +699,28 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
     if (typeof page.source["redaction"] === "string") {
       redactions.add(page.source["redaction"]);
     }
-    const exportedAtMs = parseStrictUtcTimestamp(page.source["exportedAt"]);
-    if (exportedAtMs === undefined) {
+    if (page.exportedAtMs === undefined) {
       exportedTimeInvalid = true;
-    } else if (asOfMs !== undefined && exportedAtMs > asOfMs) {
+    } else if (asOfMs !== undefined && page.exportedAtMs > asOfMs) {
       exportedTimeFuture = true;
+    }
+    if (pageHasNextPage(page)) {
+      const cursor = page.coverage["nextCursor"];
+      if (typeof cursor !== "string" || cursor.length === 0) {
+        coverageLimitations.push(
+          "A page indicates a next page without a nextCursor.",
+        );
+        addFinding(
+          RECONCILE_RULE_IDS.coverageClaimUnsupported,
+          "warning",
+          "indeterminate",
+          "activity-page",
+          "/coverage/nextCursor",
+          pageSourceId(page),
+          "/coverage/nextCursor",
+          "A page indicates a next page without a nextCursor.",
+        );
+      }
     }
   }
 
@@ -850,9 +962,9 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
     );
   }
 
-  // Deduplicate events so a repeated record can never be counted twice.
-  const seenRecordIds = new Set<string>();
-  const uniqueRecords: UniqueRecord[] = [];
+  // Group by event ID so exact duplicates are counted once and conflicting
+  // duplicates are excluded from deterministic spend and difference checks.
+  const groupedRecords = new Map<string, UniqueRecord[]>();
   let rawRecordCount = 0;
   for (const page of orderedPages) {
     rawRecordCount += page.records.length;
@@ -861,27 +973,12 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       if (!isRecord(item) || typeof item["recordId"] !== "string") {
         continue;
       }
-      if (seenRecordIds.has(item["recordId"])) {
-        coverageLimitations.push(
-          "Duplicate event identifiers were detected; each event was counted at most once.",
-        );
-        addFinding(
-          RECONCILE_RULE_IDS.duplicateEvent,
-          "error",
-          "indeterminate",
-          "activity-page",
-          "/records",
-          pageSourceId(page),
-          `/records/${recordIndex}/recordId`,
-          "Duplicate activity event identifier was detected.",
-        );
-        continue;
-      }
-      seenRecordIds.add(item["recordId"]);
-      if (uniqueRecords.length < MAX_RECORDS) {
-        uniqueRecords.push(
-          Object.freeze({ page, record: item, recordIndex }),
-        );
+      const existing = groupedRecords.get(item["recordId"]);
+      const occurrence = Object.freeze({ page, record: item, recordIndex });
+      if (existing === undefined) {
+        groupedRecords.set(item["recordId"], [occurrence]);
+      } else {
+        existing.push(occurrence);
       }
     }
   }
@@ -897,7 +994,57 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       "Activity record count exceeds the bounded limit.",
     );
   }
-  const recordsExamined = uniqueRecords.length;
+  const recordGroups: RecordGroup[] = [];
+  for (const [recordId, occurrences] of groupedRecords) {
+    const first = occurrences[0];
+    if (first === undefined) continue;
+    if (occurrences.length > 1) {
+      const distinctForms = new Set(
+        occurrences.map((item) => canonicalJson(item.record)),
+      );
+      const conflict = distinctForms.size > 1;
+      if (conflict) {
+        coverageLimitations.push(
+          "Conflicting duplicate event identifiers were excluded from deterministic spend and difference checks.",
+        );
+        addFinding(
+          RECONCILE_RULE_IDS.duplicateEvent,
+          "error",
+          "indeterminate",
+          "activity-page",
+          "/records",
+          pageSourceId(occurrences[occurrences.length - 1]!.page),
+          `/records/${occurrences[occurrences.length - 1]!.recordIndex}/recordId`,
+          "Conflicting activity records share the same event identifier and were excluded.",
+        );
+        hasIndeterminate = true;
+        continue;
+      }
+      coverageLimitations.push(
+        "Duplicate event identifiers were detected; each event was counted at most once.",
+      );
+      addFinding(
+        RECONCILE_RULE_IDS.duplicateEvent,
+        "error",
+        "indeterminate",
+        "activity-page",
+        "/records",
+        pageSourceId(first.page),
+        `/records/${first.recordIndex}/recordId`,
+        "Duplicate activity event identifier was detected.",
+      );
+    }
+    if (recordGroups.length < MAX_RECORDS) {
+      recordGroups.push(
+        Object.freeze({
+          recordId,
+          representative: first,
+          conflict: false,
+        }),
+      );
+    }
+  }
+  const recordsExamined = Math.min(groupedRecords.size, MAX_RECORDS);
 
   // A complete claim must agree with the deduplicated record count.
   if (providerCoverageClaim === "complete") {
@@ -1088,6 +1235,8 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
             fromMs: approvedAtMs,
             toMs: expiresAtMs,
             inclusiveEnd: false,
+            expectedSourceId: "baseline",
+            expectedPath: "/expiresAt",
           });
           if (parsedScope.timeWindow !== undefined) {
             reportLimitations.push(
@@ -1110,6 +1259,25 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           );
         } else {
           effectiveWindow = parsedScope.timeWindow;
+          if (
+            effectiveWindow.toMs - effectiveWindow.fromMs >
+            terms.ttlSeconds * 1000
+          ) {
+            hasIndeterminate = true;
+            addFinding(
+              RECONCILE_RULE_IDS.timeWindow,
+              "warning",
+              "indeterminate",
+              "baseline",
+              "/terms/ttlSeconds",
+              "scope-evidence",
+              "/scope/timeWindow",
+              "External query window is wider than the baseline TTL; the TTL was not widened.",
+            );
+            reportLimitations.push(
+              "The external scope timeWindow is a query filter, not an approval TTL, and cannot widen the baseline TTL.",
+            );
+          }
         }
       }
     }
@@ -1145,8 +1313,17 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
     }
 
     const spendAmounts: string[] = [];
-    if (parsedScope !== undefined && binding !== undefined) {
-      for (const item of uniqueRecords) {
+    const observedTimesMs: number[] = [];
+    if (parsedScope !== undefined) {
+      if (binding === undefined) {
+        observedUnmapped = true;
+      }
+      for (const group of recordGroups) {
+        const item = group.representative;
+        if (!trustedPages.has(item.page)) {
+          observedUnmapped = true;
+          continue;
+        }
         const status = item.record["status"];
         if (status === "failed") {
           reportLimitations.push(
@@ -1242,6 +1419,7 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           );
         }
 
+        let recordTimeTrusted = true;
         const occurredAtMs = parseStrictUtcTimestamp(
           item.record["occurredAt"],
         );
@@ -1257,11 +1435,11 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
             "Activity record timestamp is invalid.",
           );
           observedUnmapped = true;
-          continue;
-        }
-        if (occurredAtMs > asOfMs) {
+          recordTimeTrusted = false;
+        } else if (occurredAtMs > asOfMs) {
           hasIndeterminate = true;
           observedUnmapped = true;
+          recordTimeTrusted = false;
           addFinding(
             RECONCILE_RULE_IDS.timeWindow,
             "warning",
@@ -1272,25 +1450,52 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
             `/records/${item.recordIndex}/occurredAt`,
             "Activity record timestamp is later than the analysis time.",
           );
-          continue;
-        }
-        if (effectiveWindow !== undefined) {
+        } else if (
+          item.page.exportedAtMs !== undefined &&
+          occurredAtMs > item.page.exportedAtMs
+        ) {
+          hasIndeterminate = true;
+          observedUnmapped = true;
+          recordTimeTrusted = false;
+          addFinding(
+            RECONCILE_RULE_IDS.timeWindow,
+            "error",
+            "indeterminate",
+            pageSourceId(item.page),
+            "/source/exportedAt",
+            pageSourceId(item.page),
+            `/records/${item.recordIndex}/occurredAt`,
+            "Activity record occurred after its page export time.",
+          );
+        } else if (effectiveWindow !== undefined) {
           const before = occurredAtMs < effectiveWindow.fromMs;
           const after = effectiveWindow.inclusiveEnd
             ? occurredAtMs > effectiveWindow.toMs
             : occurredAtMs >= effectiveWindow.toMs;
           if (before || after) {
+            observedUnmapped = true;
+            recordTimeTrusted = false;
             addFinding(
               RECONCILE_RULE_IDS.timeWindow,
               "error",
               "discrepancy",
-              "baseline",
-              "/expiresAt",
+              effectiveWindow.expectedSourceId,
+              effectiveWindow.expectedPath,
               pageSourceId(item.page),
               `/records/${item.recordIndex}/occurredAt`,
-              "Activity record time is outside the baseline window.",
+              "Activity record time is outside the effective time window.",
             );
+          } else {
+            observedTimesMs.push(occurredAtMs);
           }
+        } else {
+          observedTimesMs.push(occurredAtMs);
+        }
+        if (!recordTimeTrusted) {
+          continue;
+        }
+        if (binding === undefined) {
+          continue;
         }
 
         const amount = item.record["amount"];
@@ -1422,6 +1627,28 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       }
     }
 
+    const ttlMs = terms.ttlSeconds * 1000;
+    if (observedTimesMs.length >= 2) {
+      const spanMs =
+        Math.max(...observedTimesMs) - Math.min(...observedTimesMs);
+      if (spanMs > ttlMs) {
+        hasIndeterminate = true;
+        addFinding(
+          RECONCILE_RULE_IDS.timeWindow,
+          "warning",
+          "indeterminate",
+          "baseline",
+          "/terms/ttlSeconds",
+          "activity",
+          "/records",
+          "Observed activity span exceeds the baseline TTL; the query window does not widen it.",
+        );
+        reportLimitations.push(
+          "Observed activity span exceeds the baseline TTL; the external query window does not widen it.",
+        );
+      }
+    }
+
     if (observedMappedCount === 0) {
       hasIndeterminate = true;
       addFinding(
@@ -1434,7 +1661,7 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         "/activityPages",
         "No valid observed activity record could be reconciled.",
       );
-    } else if (!observedUnmapped && spendAmounts.length > 0) {
+    } else if (spendAmounts.length > 0) {
       try {
         if (exceedsTotalLimit(spendAmounts, terms.totalLimit)) {
           addFinding(
@@ -1445,7 +1672,27 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
             "/terms/totalLimit",
             "activity",
             "/records",
-            "Total observed activity exceeds the baseline total limit.",
+            "Comparable observed activity lower bound exceeds the baseline total limit.",
+          );
+          if (observedUnmapped) {
+            reportLimitations.push(
+              "The reported total is a lower bound; unassociated, untrusted, or unconvertible records were excluded.",
+            );
+          }
+        } else if (observedUnmapped) {
+          hasIndeterminate = true;
+          addFinding(
+            RECONCILE_RULE_IDS.totalLimit,
+            "warning",
+            "indeterminate",
+            "baseline",
+            "/terms/totalLimit",
+            "activity",
+            "/records",
+            "Total observed activity could not be proven within the baseline total limit because one or more records were not comparable.",
+          );
+          reportLimitations.push(
+            "The reported total is a lower bound; unassociated, untrusted, or unconvertible records were excluded.",
           );
         }
       } catch (error) {
@@ -1474,7 +1721,7 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         "/terms/totalLimit",
         "activity",
         "/records",
-        "Total observed activity could not be computed because one or more records were not comparable.",
+        "Total observed activity could not be computed because no comparable records were available.",
       );
     }
   } else if (baseline.status === "resolved" && baseline.selected !== null) {

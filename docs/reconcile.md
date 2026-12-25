@@ -62,6 +62,9 @@ Rules:
 
 - Missing scope, empty service/session sets, target mismatch, missing asset
   binding, or ambiguous duplicate bindings produce `indeterminate`.
+- Checks are decoupled: a missing asset binding blocks only amount comparison;
+  associated records are still checked for payment source and time. Unknown or
+  unassociated records are not used to report false source/amount mismatches.
 - Asset comparison requires exact `chain`, `assetId`, and `decimals` equality.
   A matching `symbol` is ignored and never used to infer conversion.
 - Atomic amounts are converted with exact decimal arithmetic; per-call and
@@ -71,6 +74,13 @@ Rules:
   `user_claim` has no approval time; it requires an explicit external
   `scope.timeWindow` (`from <= occurredAt <= to`) and never infers a window
   from `transcribedAt`.
+- A claim `scope.timeWindow` is a query filter, not an approval TTL. It cannot
+  widen `terms.ttlSeconds`: a window longer than the baseline TTL or an
+  observed activity span longer than the TTL is `indeterminate`. Claim window
+  findings reference `/scope/timeWindow`, never a nonexistent claim expiry.
+- A record must not occur after its page's `source.exportedAt`; such a
+  contradiction is `indeterminate` and the record is excluded from trusted
+  spend checks.
 - A record without `serviceId` or `sessionId`, or with an ID outside the
   declared scope, is not associated and cannot pass.
 - Payment source must match the baseline terms; undetermined values remain
@@ -79,6 +89,21 @@ Rules:
   are excluded from spend checks; missing/`unknown` status is indeterminate.
 - No valid observed record, or no comparable record, cannot produce
   `no_discrepancy_in_covered_fields`.
+- A comparable nonnegative subset can establish a lower bound. If its exact
+  sum exceeds the total limit, `discrepancy_detected` is reported even when
+  unassociated, untrusted, or unconvertible records were excluded; the report
+  states that the total is only a lower bound, never a complete total.
+
+## Provenance isolation
+
+- Synthetic and non-synthetic sources are isolated. A synthetic page cannot
+  corroborate or accumulate with a non-synthetic baseline, and vice versa.
+- Pages whose `dataOrigin` class is incompatible with the baseline are
+  excluded from trusted spend and difference checks and produce a
+  `KASP-RECONCILE-010` finding plus a coverage limitation.
+- Mixing synthetic and non-synthetic pages in one input is explicitly reported
+  as `indeterminate`; pages are not accumulated across the boundary. Matching
+  non-synthetic baseline/page provenance remains eligible for normal checks.
 
 ## Coverage and pagination
 
@@ -96,13 +121,18 @@ Checks include:
   and out-of-order page input (reported and normalized, not silently ignored).
 - Page record count versus `recordsOnPage`; `totalRecords` changes, missing
   totals for a complete claim, and totals smaller than the examined records.
-- `truncated`, `hasNextPage`, missing next-page flags/cursors, and mixed
-  provider coverage declarations.
+- `truncated`, `hasNextPage`, and missing `nextCursor` whenever a page
+  declares a next page; `declaredScope: unknown` is `indeterminate`, and mixed
+  `subset`/`declared_complete_by_provider` declarations are treated as a
+  subset with an `indeterminate` finding.
 - Provider consistency, `source.exportedAt` validity/future time, and
   `redaction` state (`partial` is limited to visible fields; `unknown` is
   indeterminate).
-- Duplicate event IDs: duplicate events are detected, counted at most once,
-  and force `indeterminate`; they never inflate spend totals.
+- Duplicate event IDs are grouped by ID, not by first occurrence. Exact
+  duplicates are counted once and force `indeterminate`; conflicting records
+  sharing an ID are excluded from deterministic spend and difference checks
+  regardless of page/order, while other trusted records continue to be
+  checked. Duplicate events never inflate spend totals.
 
 ## Findings, privacy, and bounds
 
@@ -125,8 +155,9 @@ When defects coexist, the conclusion priority is:
 1. `unsupported_input` — schema/version/input/limit failure, including invalid
    baseline, policy, activity structure, or invalid timestamps.
 2. `discrepancy_detected` — an explicit contradiction in a mapped, covered
-   record (per-call, total, payment source, or time window). Coverage gaps do
-   not erase a clear discrepancy; they are still reported in limitations.
+   record (per-call, lower-bound total, payment source, or time window).
+   Coverage gaps or excluded records do not erase a clear discrepancy; they
+   are still reported in limitations.
 3. `indeterminate` — missing/unusable baseline, missing scope/association or
    asset binding, coverage/pagination defects, unknown status, incomparable
    units, future/invalid activity timing, or no valid observed records.
@@ -154,8 +185,8 @@ When defects coexist, the conclusion priority is:
 | `KASP-RECONCILE-006` | `recordsOnPage` mismatch. |
 | `KASP-RECONCILE-007` | `totalRecords` missing/changed/mismatch. |
 | `KASP-RECONCILE-008` | Coverage claim/pagination/truncation unsupported. |
-| `KASP-RECONCILE-009` | Duplicate event ID. |
-| `KASP-RECONCILE-010` | Provider/redaction/export-time issue. |
+| `KASP-RECONCILE-009` | Duplicate or conflicting event ID. |
+| `KASP-RECONCILE-010` | Provider/redaction/export-time/provenance issue. |
 | `KASP-RECONCILE-011` | Scope target/association evidence missing or mismatched. |
 | `KASP-RECONCILE-012` | Service association missing/outside scope. |
 | `KASP-RECONCILE-013` | Session association missing/outside scope. |
