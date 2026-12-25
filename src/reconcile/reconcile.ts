@@ -986,29 +986,14 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
       }
       allRecordIds.add(item["recordId"]);
       const occurrence = Object.freeze({ page, record: item, recordIndex });
-      const status = item["status"];
-      if (status === "failed") {
-        reportLimitations.push(
-          "Failed activity records were excluded from spend checks.",
-        );
-        continue;
-      }
-      if (status !== "observed") {
-        hasIndeterminate = true;
-        observedUnmapped = true;
-        addFinding(
-          RECONCILE_RULE_IDS.recordStatus,
-          "warning",
-          "indeterminate",
-          "activity-page",
-          `/records/${recordIndex}/status`,
-          pageSourceId(page),
-          `/records/${recordIndex}/status`,
-          "Activity record status is unknown or missing.",
-        );
-        continue;
-      }
       if (!trustedPages.has(page)) {
+        observedUnmapped = true;
+        continue;
+      }
+      if (
+        page.exportedAtMs === undefined ||
+        (asOfMs !== undefined && page.exportedAtMs > asOfMs)
+      ) {
         observedUnmapped = true;
         continue;
       }
@@ -1060,6 +1045,22 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         );
         continue;
       }
+      const status = item["status"];
+      if (status !== "observed" && status !== "failed") {
+        hasIndeterminate = true;
+        observedUnmapped = true;
+        addFinding(
+          RECONCILE_RULE_IDS.recordStatus,
+          "warning",
+          "indeterminate",
+          "activity-page",
+          `/records/${recordIndex}/status`,
+          pageSourceId(page),
+          `/records/${recordIndex}/status`,
+          "Activity record status is unknown or missing.",
+        );
+        continue;
+      }
       const existing = groupedRecords.get(item["recordId"]);
       if (existing === undefined) {
         groupedRecords.set(item["recordId"], [occurrence]);
@@ -1105,9 +1106,15 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           "/records",
           pageSourceId(occurrences[occurrences.length - 1]!.page),
           `/records/${occurrences[occurrences.length - 1]!.recordIndex}/recordId`,
-          "Conflicting activity records share the same event identifier and were excluded.",
+          "Conflicting activity records (including status) share the same event identifier and were excluded.",
         );
         hasIndeterminate = true;
+        continue;
+      }
+      if (first.record["status"] === "failed") {
+        reportLimitations.push(
+          "Failed activity records were excluded from spend checks.",
+        );
         continue;
       }
       coverageLimitations.push(
@@ -1123,6 +1130,12 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         `/records/${first.recordIndex}/recordId`,
         "Duplicate activity event identifier was detected.",
       );
+    }
+    if (first.record["status"] === "failed") {
+      reportLimitations.push(
+        "Failed activity records were excluded from spend checks.",
+      );
+      continue;
     }
     if (recordGroups.length < MAX_RECORDS) {
       recordGroups.push(
@@ -1461,16 +1474,33 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
           if (before || after) {
             observedUnmapped = true;
             recordTimeTrusted = false;
-            addFinding(
-              RECONCILE_RULE_IDS.timeWindow,
-              "error",
-              "discrepancy",
-              effectiveWindow.expectedSourceId,
-              effectiveWindow.expectedPath,
-              pageSourceId(item.page),
-              `/records/${item.recordIndex}/occurredAt`,
-              "Activity record time is outside the effective time window.",
-            );
+            if (baselineType === "official_post_approval") {
+              addFinding(
+                RECONCILE_RULE_IDS.timeWindow,
+                "error",
+                "discrepancy",
+                effectiveWindow.expectedSourceId,
+                effectiveWindow.expectedPath,
+                pageSourceId(item.page),
+                `/records/${item.recordIndex}/occurredAt`,
+                "Activity record time is outside the official approval window.",
+              );
+            } else {
+              hasIndeterminate = true;
+              addFinding(
+                RECONCILE_RULE_IDS.timeWindow,
+                "warning",
+                "indeterminate",
+                effectiveWindow.expectedSourceId,
+                effectiveWindow.expectedPath,
+                pageSourceId(item.page),
+                `/records/${item.recordIndex}/occurredAt`,
+                "Activity record time is outside the external query window; this does not prove a claim discrepancy.",
+              );
+              reportLimitations.push(
+                "A user claim has no approval time; an external query window is only a scope filter, and records outside it are not treated as claim discrepancies.",
+              );
+            }
           }
         }
         if (!recordTimeTrusted) {

@@ -66,11 +66,14 @@ Rules:
   associated records are still checked for payment source and time. Unknown or
   unassociated records are not used to report false source/amount mismatches.
 - Source and time qualification is evaluated per occurrence before duplicate
-  grouping. A record on an incompatible-provenance page or a page whose
-  `exportedAt` precedes `occurredAt` is excluded from trusted spend and
-  difference checks and cannot overwrite or manufacture a trusted discrepancy.
-  Payment-source discrepancies are only derived from time-trusted, associated
-  records; an untrusted record alone yields `indeterminate`.
+  grouping. A record on an incompatible-provenance page, a page whose
+  `exportedAt` is in the future, or a page whose `exportedAt` precedes
+  `occurredAt` is excluded from trusted spend and difference checks and cannot
+  overwrite or manufacture a trusted discrepancy. Future-export pages retain a
+  `KASP-RECONCILE-010` finding and are excluded before grouping; a separate
+  future-only input is `indeterminate`. Payment-source discrepancies are only
+  derived from time-trusted, associated records; an untrusted record alone
+  yields `indeterminate`.
 - Asset comparison requires exact `chain`, `assetId`, and `decimals` equality.
   A matching `symbol` is ignored and never used to infer conversion.
 - Atomic amounts are converted with exact decimal arithmetic; per-call and
@@ -84,6 +87,10 @@ Rules:
   widen `terms.ttlSeconds`: a window longer than the baseline TTL or an
   observed activity span longer than the TTL is `indeterminate`. Claim window
   findings reference `/scope/timeWindow`, never a nonexistent claim expiry.
+  A claim record outside the external query window is a scope mismatch
+  (`indeterminate`), not proof of a claim discrepancy, and is excluded from
+  spend checks. Official records outside the official approval window remain
+  explicit discrepancies.
 - A record must not occur after its page's `source.exportedAt`; such a
   contradiction is `indeterminate` and the record is excluded from trusted
   spend checks.
@@ -140,7 +147,10 @@ Checks include:
   duplicates are counted once and force `indeterminate`; conflicting records
   sharing an ID are excluded from deterministic spend and difference checks
   regardless of page/order, while other trusted records continue to be
-  checked. Duplicate events never inflate spend totals.
+  checked. Duplicate events never inflate spend totals. Status is part of the
+  conflict comparison: an `observed` and a `failed` record sharing an ID are a
+  status conflict and are excluded as indeterminate, not treated as a passing
+  or failed single event. A standalone `failed` record remains excluded.
 - Grouping happens after source/time qualification, so untrusted duplicate
   occurrences are ignored rather than becoming the group representative.
   Coverage counts still reflect all unique record IDs, and global source/time
