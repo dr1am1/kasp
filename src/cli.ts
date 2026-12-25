@@ -10,7 +10,7 @@ async function main(argv: readonly string[]): Promise<number> {
   if (command !== "validate-fixtures") {
     process.stderr.write(
       "usage: kasp validate-fixtures\n" +
-        "review CLI and reconcile are not implemented; D6/D7 provide only offline projection and baseline APIs\n",
+        "review CLI and reconcile are not implemented; D6/D7/D8 provide only offline projection, baseline, and reconciliation APIs\n",
     );
     return 2;
   }

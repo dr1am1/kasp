@@ -191,3 +191,26 @@ export {
   compareBaselineTerms,
   selectApprovalBaseline,
 } from "./baseline/select.js";
+export {
+  RECONCILE_EXIT_CODES,
+  RECONCILE_EXIT_CODE_NAMES,
+  RECONCILE_RULE_IDS,
+  RECONCILE_RULE_SET_VERSION,
+  type KaspReconcileReport,
+  type ReconcileAssetBinding,
+  type ReconcileConclusion,
+  type ReconcileCoverageReport,
+  type ReconcileExitCode,
+  type ReconcileFindingReport,
+  type ReconcileInput,
+  type ReconcileOutput,
+  type ReconcileRuleId,
+  type ReconcileScopeEvidence,
+  type ReconcileSourceRef,
+  type ReconcileTimeWindow,
+} from "./reconcile/types.js";
+export {
+  reconcileActivity,
+  reconcileExitCode,
+  serializeReconcileJson,
+} from "./reconcile/reconcile.js";
