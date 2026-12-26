@@ -10,8 +10,6 @@ permissions:
 jobs:
   node22:
     runs-on: ubuntu-latest
-    env:
-      npm_config_cache: ${{ runner.temp }}/kasp-cold-npm-cache
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -19,9 +17,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Verify cold npm cache starts empty
+      - name: Create empty cold npm cache
+        shell: bash
         run: |
-          node -e "const fs=require('node:fs'); const p=process.env.npm_config_cache; if (fs.existsSync(p) && fs.readdirSync(p).length > 0) process.exit(1); console.log('cold npm cache ready');"
+          set -euo pipefail
+          cache_dir="$(mktemp -d "${RUNNER_TEMP}/kasp-cold-npm-cache.XXXXXX")"
+          if [ -n "$(ls -A "$cache_dir")" ]; then
+            echo "cold npm cache is not empty" >&2
+            exit 1
+          fi
+          echo "npm_config_cache=${cache_dir}" >> "$GITHUB_ENV"
+          echo "cold npm cache ready"
       - name: Prepare dependencies with a cold cache
         run: npm ci
       - name: Typecheck, test, and validate fixtures
