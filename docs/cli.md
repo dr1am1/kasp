@@ -66,16 +66,39 @@ own keys are also an exact allowlist. Rules:
 - `policy` and `draft` must validate against the v1 schema for their kind and
   version. Unknown policy/draft fields are rejected with `UNKNOWN_FIELD`; they
   are never dropped.
+- Draft adapter versions reuse the D5 neutral-profile locks:
+  `draft.adapter.adapterVersion` must be exactly `0.1.0` and
+  `draft.adapter.sourceDocumentVersion` must be exactly `kasp.draft.v1`.
+  Other values are rejected with `PAYLOAD_ADAPTER_UNSUPPORTED` or
+  `DOCUMENT_VERSION_UNSUPPORTED` and exit code 2.
 - `dataOrigin` is one of `synthetic`, `public_source`, `user_provided_redacted`,
-  `derived`, `unknown`. For a concrete origin (not `derived`), each embedded
-  document's `dataOrigin` must match it, otherwise `PROVENANCE_MISMATCH`.
+  `derived`, `unknown`. Each embedded policy/draft document must have exactly
+  the same `dataOrigin` as the request, otherwise `PROVENANCE_MISMATCH`. There
+  is no `derived` bypass: synthetic and non-synthetic documents cannot be
+  mixed, and a synthetic document cannot be relabeled `derived`.
 - Policy `trust.trustedCopyStatus` maps conservatively to the D3 input:
-  `present` → `trusted_copy_present`; unknown source → `unknown`; otherwise
-  `unverified`. KASP does not upgrade unverified/unknown trust.
+  `trusted_copy_present` is accepted only when the source is
+  `user_supplied_outside_kasp`, `trustedCopyStatus` is `present`,
+  `userConfirmed` is `true`, the policy effective period covers `asOf`, and
+  `trust.trustedCopyObservedAt` is not later than `asOf`. Otherwise the policy
+  is mapped to `unknown` (unknown source) or `unverified`, and the review is
+  indeterminate. `userConfirmed: false` is never upgraded merely because
+  `trustedCopyStatus` is `present`.
+- All policy/trust/evidence timestamps are validated strictly against the
+  explicit UTC `asOf`. A non-UTC or malformed timestamp is rejected with
+  `AS_OF_INVALID` (exit 2). A policy whose `effectiveFrom` is after `asOf`, or
+  whose `expiresAt` is at or before `asOf`, or whose
+  `trust.trustedCopyObservedAt` is after `asOf`, is not accepted as trusted and
+  yields an indeterminate review (exit 3) with a fixed limitation; it cannot
+  pass or manufacture a conflict.
 - `reviewOptions.paymentSourceEvidence` entries have exactly `reportedSource`,
   `observedAt`, and `sourceRef { sourceId, evidencePath }`. `observedAt` must
   be an explicit UTC timestamp, `sourceId` must match the identifier pattern,
   and `evidencePath` must be a non-whitespace `/` JSON-pointer-like path.
+  Evidence observed after `asOf` is excluded with a fixed limitation; it can
+  neither prove a pass nor manufacture a conflict. Any future observation
+  forces an indeterminate review unless an independent hard local conflict
+  already exists; even if usable evidence remains, the review cannot pass.
 - `reviewOptions.capabilityEvidence` entries have exactly `constraintId`,
   `targetVersion`, `constraintClass`, `reason`, and
   `sourceRef { sourceId, locator }`. `targetVersion` must equal the request
@@ -124,8 +147,12 @@ inside `scope`, `scope.assetBindings[]`, or `scope.timeWindow` are likewise
 rejected with `UNKNOWN_FIELD`. Embedded baseline/policy/draft/activity
 documents are handed to D7/D8 schema and version validation; an invalid
 embedded document produces a schema-valid `kasp.reconcile.v1` report with
-conclusion `unsupported_input` and exit code 2. Explicit scope time windows are
-query filters; they never widen a baseline TTL.
+conclusion `unsupported_input` and exit code 2. The optional `draft` also uses
+the same D5 adapter locks (`adapterVersion` `0.1.0`,
+`sourceDocumentVersion` `kasp.draft.v1`); unsupported draft versions are
+rejected at the CLI request boundary with the same fixed error codes and exit
+code 2. Explicit scope time windows are query filters; they never widen a
+baseline TTL.
 
 ## Shared strict parsing and bounds
 
@@ -238,9 +265,15 @@ installs it into a clean temporary consumer directory outside the repository.
 The phases are intentionally separated:
 
 1. **Dependency preparation**: `npm pack` plus
-   `npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock <tarball>`
-   in the temporary consumer. It uses the local npm cache and performs no
-   registry request.
+   an isolated, initially empty temporary `npm_config_cache`. The preparation
+   phase explicitly warms that cache with metadata and tarballs for the packed
+   tarball's dependencies by installing the tarball once in a temporary
+   preparation consumer (`--ignore-scripts --no-audit --no-fund
+   --no-package-lock`). The preparation consumer is then deleted, and the
+   tarball is installed into a separate clean consumer with
+   `npm install --offline --ignore-scripts --no-audit --no-fund
+   --no-package-lock <tarball>` using only that prepared cache. This verifies
+   offline installation does not depend on any developer machine cache.
 2. **Runtime**: the installed package's `bin.kasp` target is invoked from the
    consumer directory with a minimal clean environment (no tokens/session
    variables) and a preload that records and denies network, DNS, and
@@ -256,12 +289,14 @@ The phases are intentionally separated:
    - checks that the deny marker was never written and that the consumer
      directory file snapshot did not change (the runtime writes no files).
 
-`.github/workflows/ci.yml` runs on Node 22 (`node-version: "22"`) with
-`npm ci`, `npm run check`, `npm run demo`, and `npm run smoke:pack`.
-CI results are only claimed when the workflow actually runs. Local handoff
-verification for this change was executed on the locally installed Node
-`v24.19.0`, which is outside the declared `engines` range `>=22 <23`; the CI
-workflow is the Node 22 check and its real result is recorded externally.
+`.github/workflows/ci.yml` runs on Node 22 (`node-version: "22"`) with a cold
+runner cache path (`npm_config_cache` under `runner.temp`, verified empty
+before use) for `npm ci`, `npm run check`, `npm run demo`, and
+`npm run smoke:pack`. The smoke script itself always creates a fresh isolated
+cache inside its temporary directory, so it never relies on a warm developer
+or CI cache. CI results are only claimed when the workflow actually runs.
+Local verification covers both the locally installed Node `v24.19.0` and the
+cached Node 22.24.0 executable; the workflow remains the external CI check.
 
 ## Not implemented in D9
 

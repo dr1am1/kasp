@@ -11,6 +11,7 @@ import {
   type ReviewOutput,
 } from "../review/output.js";
 import { reviewPolicyAndDraft } from "../rules/review.js";
+import type { ReviewDraft } from "../rules/types.js";
 import type { SchemaBundle } from "../schema.js";
 import { cliIssue, serializeCliError, type CliIssue } from "./errors.js";
 import {
@@ -79,7 +80,7 @@ function runParsedReview(
   request: ReviewCliRequest,
   format: CliOutputFormat,
 ): CliExecutionResult {
-  let review;
+  let review: ReviewDraft;
   try {
     review = reviewPolicyAndDraft(
       request.policy,
@@ -88,6 +89,19 @@ function runParsedReview(
     );
   } catch {
     return failure([cliIssue("CLI_REVIEW_FAILED", "/review")]);
+  }
+  if (request.reviewLimitations.length > 0) {
+    review = Object.freeze({
+      ...review,
+      overallStatus:
+        review.overallStatus === "local_conflict_detected"
+          ? review.overallStatus
+          : "indeterminate",
+      limitations: Object.freeze([
+        ...review.limitations,
+        ...request.reviewLimitations,
+      ]),
+    });
   }
   let output: ReviewOutput;
   try {

@@ -42,6 +42,15 @@ schema-valid `kasp.reconcile.v1` report. Both require an explicit UTC `asOf`
 and exact `expectedTargetVersion` in the request; neither reads the clock,
 environment, credentials, network, or subprocess state.
 
+Requests are exact: draft adapter versions are locked to the D5 neutral
+profile (`adapterVersion` `0.1.0`, `sourceDocumentVersion` `kasp.draft.v1`) in
+both `review` and `reconcile`; policy/trust/payment-source evidence timestamps
+are validated against the explicit `asOf` (future or expired evidence cannot
+pass or create a conflict, and `userConfirmed: false` is not trusted); and
+every embedded document must have exactly the request's `dataOrigin`
+(`derived` cannot hide a synthetic label or allow synthetic/non-synthetic
+mixing).
+
 Inputs are explicit local files only. URL-shaped paths and network/UNC paths
 are rejected; paths or URLs inside JSON are treated as untrusted data and are
 never dereferenced. Errors are deterministic stderr objects containing only
@@ -94,9 +103,12 @@ npm run smoke:pack
 temporary directory outside the repository, and verifies the installed
 `bin.kasp` target for schema/fixtures, `review` JSON/Markdown, `reconcile` JSON,
 deterministic output, exit codes, no network/subprocess access, and no consumer
-writes. It separates dependency preparation from the runtime phase. The Node 22
-CI workflow is `.github/workflows/ci.yml`; real CI results are only claimed when
-that workflow runs.
+writes. It starts from an isolated empty temporary npm cache, explicitly warms
+metadata/tarballs in a preparation phase, then performs the tarball install
+with `--offline` before the network/subprocess-denied runtime phase; no
+developer cache is used. The Node 22 CI workflow is
+`.github/workflows/ci.yml` and uses a cold runner cache path; real CI results
+are only claimed when that workflow runs.
 
 Unsupported input versions are not downgraded or "best-effort" parsed.
 

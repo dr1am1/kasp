@@ -29,20 +29,20 @@ if (resolve(tempBase).startsWith(`${repoRoot}${sep}`)) {
 const npmExecPath = process.env.npm_execpath;
 const baseEnv = { ...process.env };
 
-function runNpm(args, cwd) {
+function runNpm(args, cwd, env = baseEnv) {
   const command =
     npmExecPath !== undefined && existsSync(npmExecPath)
       ? {
           file: process.execPath,
           args: [npmExecPath, ...args],
-          options: { cwd, env: baseEnv, encoding: "utf8" },
+          options: { cwd, env, encoding: "utf8" },
         }
       : {
           file: process.platform === "win32" ? "npm.cmd" : "npm",
           args,
           options: {
             cwd,
-            env: baseEnv,
+            env,
             encoding: "utf8",
             shell: process.platform === "win32",
           },
@@ -109,20 +109,40 @@ function assert(condition, message) {
 try {
   process.stdout.write("KASP npm pack smoke test\n");
   const packDir = join(tempBase, "pack");
+  const npmCacheDir = join(tempBase, "npm-cache");
+  const prepareDir = join(tempBase, "consumer-prepare");
   const consumerDir = join(tempBase, "consumer");
   const homeDir = join(tempBase, "home");
   const runtimeTempDir = join(tempBase, "tmp");
   mkdirSync(packDir);
+  mkdirSync(npmCacheDir);
+  mkdirSync(prepareDir);
   mkdirSync(consumerDir);
   mkdirSync(homeDir);
   mkdirSync(runtimeTempDir);
+  assert(
+    readdirSync(npmCacheDir).length === 0,
+    "isolated npm cache must start empty",
+  );
+  const cacheEnv = {
+    ...baseEnv,
+    npm_config_cache: npmCacheDir,
+    npm_config_audit: "false",
+    npm_config_fund: "false",
+    npm_config_update_notifier: "false",
+  };
+  const prepEnv = {
+    ...cacheEnv,
+    npm_config_offline: "false",
+  };
 
   process.stdout.write(
-    "phase=dependency_preparation: npm pack and offline tarball install\n",
+    "phase=dependency_preparation: empty isolated npm cache, npm pack, online metadata/tarball warm-up, offline tarball install\n",
   );
   const packOutput = runNpm(
     ["pack", "--json", "--pack-destination", packDir],
     repoRoot,
+    prepEnv,
   );
   let filename;
   let packedFiles = [];
@@ -168,19 +188,45 @@ try {
     );
   }
 
-  writeFileSync(
-    join(consumerDir, "package.json"),
-    `${JSON.stringify(
-      {
-        name: "kasp-pack-smoke-consumer",
-        version: "0.0.0",
-        private: true,
-      },
-      null,
-      2,
-    )}\n`,
-    "utf8",
+  const writeConsumerPackage = (directory, name) => {
+    writeFileSync(
+      join(directory, "package.json"),
+      `${JSON.stringify(
+        {
+          name,
+          version: "0.0.0",
+          private: true,
+        },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+  };
+  writeConsumerPackage(prepareDir, "kasp-pack-smoke-prepare");
+  runNpm(
+    [
+      "install",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--no-package-lock",
+      tarballPath,
+    ],
+    prepareDir,
+    prepEnv,
   );
+  assert(
+    existsSync(join(prepareDir, "node_modules", "@kasp", "cli", "package.json")),
+    "preparation install did not install @kasp/cli",
+  );
+  assert(
+    existsSync(join(npmCacheDir, "_cacache")),
+    "dependency preparation did not populate the isolated npm cache",
+  );
+  rmSync(prepareDir, { recursive: true, force: true });
+
+  writeConsumerPackage(consumerDir, "kasp-pack-smoke-consumer");
   runNpm(
     [
       "install",
@@ -192,6 +238,10 @@ try {
       tarballPath,
     ],
     consumerDir,
+    cacheEnv,
+  );
+  process.stdout.write(
+    "PASS fresh npm cache warm-up and offline install into a clean consumer\n",
   );
 
   const installedDir = join(consumerDir, "node_modules", "@kasp", "cli");

@@ -332,6 +332,440 @@ test("review exit codes separate conflicts, indeterminate, and no-conflict resul
   });
 });
 
+test("draft adapter versions are locked in review and reconcile requests", async () => {
+  await withTempDir(async (directory) => {
+    const base = await readJson(reviewInputPath);
+    const verified = clone(base);
+    asRecord(asRecord(verified["draft"])["adapter"])["mappingStatus"] = "verified";
+    const controlPath = await writeJson(directory, "control.json", verified);
+    const control = runCli(["review", "--input", controlPath]);
+    assert.equal(control.status, 0, control.stderr);
+
+    const badAdapter = clone(verified);
+    asRecord(asRecord(badAdapter["draft"])["adapter"])["adapterVersion"] = "9.9.9";
+    const badAdapterPath = await writeJson(
+      directory,
+      "bad-adapter.json",
+      badAdapter,
+    );
+    const badAdapterResult = runCli([
+      "review",
+      "--input",
+      badAdapterPath,
+    ]);
+    assert.equal(badAdapterResult.status, 2);
+    assert.equal(badAdapterResult.stdout, "");
+    const badAdapterError = parseError(badAdapterResult.stderr);
+    assert.equal(
+      badAdapterError.issues[0]?.code,
+      "PAYLOAD_ADAPTER_UNSUPPORTED",
+    );
+    assert.equal(
+      badAdapterError.issues[0]?.path,
+      "/draft/adapter/adapterVersion",
+    );
+    assert.equal(badAdapterResult.stderr.includes("9.9.9"), false);
+
+    const badSource = clone(verified);
+    asRecord(asRecord(badSource["draft"])["adapter"])[
+      "sourceDocumentVersion"
+    ] = "kasp.draft.v9";
+    const badSourcePath = await writeJson(
+      directory,
+      "bad-source.json",
+      badSource,
+    );
+    const badSourceResult = runCli(["review", "--input", badSourcePath]);
+    assert.equal(badSourceResult.status, 2);
+    assert.equal(badSourceResult.stdout, "");
+    const badSourceError = parseError(badSourceResult.stderr);
+    assert.equal(
+      badSourceError.issues[0]?.code,
+      "DOCUMENT_VERSION_UNSUPPORTED",
+    );
+    assert.equal(
+      badSourceError.issues[0]?.path,
+      "/draft/adapter/sourceDocumentVersion",
+    );
+    assert.equal(badSourceResult.stderr.includes("kasp.draft.v9"), false);
+
+    const reconcileBase = await readJson(reconcileInputPath);
+    const draft = await readJson(
+      join(packageRoot, "fixtures", "v1", "valid", "draft.json"),
+    );
+    const withDraft = clone(reconcileBase);
+    withDraft["draft"] = clone(draft);
+    const withDraftPath = await writeJson(
+      directory,
+      "reconcile-draft.json",
+      withDraft,
+    );
+    const withDraftResult = runCli([
+      "reconcile",
+      "--input",
+      withDraftPath,
+    ]);
+    assert.equal(withDraftResult.status, 0, withDraftResult.stderr);
+
+    const badReconcileAdapter = clone(withDraft);
+    asRecord(
+      asRecord(badReconcileAdapter["draft"])["adapter"],
+    )["adapterVersion"] = "9.9.9";
+    const badReconcileAdapterPath = await writeJson(
+      directory,
+      "reconcile-bad-adapter.json",
+      badReconcileAdapter,
+    );
+    const badReconcileAdapterResult = runCli([
+      "reconcile",
+      "--input",
+      badReconcileAdapterPath,
+    ]);
+    assert.equal(badReconcileAdapterResult.status, 2);
+    assert.equal(badReconcileAdapterResult.stdout, "");
+    assert.equal(
+      parseError(badReconcileAdapterResult.stderr).issues[0]?.code,
+      "PAYLOAD_ADAPTER_UNSUPPORTED",
+    );
+
+    const badReconcileSource = clone(withDraft);
+    asRecord(
+      asRecord(badReconcileSource["draft"])["adapter"],
+    )["sourceDocumentVersion"] = "kasp.draft.v9";
+    const badReconcileSourcePath = await writeJson(
+      directory,
+      "reconcile-bad-source.json",
+      badReconcileSource,
+    );
+    const badReconcileSourceResult = runCli([
+      "reconcile",
+      "--input",
+      badReconcileSourcePath,
+    ]);
+    assert.equal(badReconcileSourceResult.status, 2);
+    assert.equal(badReconcileSourceResult.stdout, "");
+    assert.equal(
+      parseError(badReconcileSourceResult.stderr).issues[0]?.code,
+      "DOCUMENT_VERSION_UNSUPPORTED",
+    );
+  });
+});
+
+test("review evidence timestamps are strictly qualified by asOf", async () => {
+  await withTempDir(async (directory) => {
+    const base = await readJson(reviewInputPath);
+    const verified = clone(base);
+    asRecord(asRecord(verified["draft"])["adapter"])["mappingStatus"] = "verified";
+    const controlPath = await writeJson(directory, "time-control.json", verified);
+    const control = runCli(["review", "--input", controlPath]);
+    assert.equal(control.status, 0, control.stderr);
+
+    const futureEffective = clone(verified);
+    asRecord(futureEffective["policy"])["effectiveFrom"] =
+      "2027-01-01T00:00:00Z";
+    const futureEffectivePath = await writeJson(
+      directory,
+      "future-effective.json",
+      futureEffective,
+    );
+    const futureEffectiveResult = runCli([
+      "review",
+      "--input",
+      futureEffectivePath,
+    ]);
+    assert.equal(futureEffectiveResult.status, 3, futureEffectiveResult.stderr);
+    const futureEffectiveReport = JSON.parse(
+      futureEffectiveResult.stdout,
+    ) as Record<string, unknown>;
+    assert.equal((await schema()).validate(futureEffectiveReport).valid, true);
+    assert.equal(
+      asRecord(futureEffectiveReport["policyAssessment"])["trustStatus"],
+      "unverified",
+    );
+    assert.equal(
+      (futureEffectiveReport["limitations"] as string[]).some((value) =>
+        value.includes("effective period"),
+      ),
+      true,
+    );
+    assert.equal(
+      (futureEffectiveReport["findings"] as Record<string, unknown>[]).some(
+        (finding) => finding["severity"] === "error",
+      ),
+      false,
+    );
+
+    const expired = clone(verified);
+    asRecord(expired["policy"])["expiresAt"] = "2026-12-20T00:00:00Z";
+    const expiredPath = await writeJson(directory, "expired.json", expired);
+    const expiredResult = runCli(["review", "--input", expiredPath]);
+    assert.equal(expiredResult.status, 3, expiredResult.stderr);
+    const expiredReport = JSON.parse(expiredResult.stdout) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(
+      (expiredReport["limitations"] as string[]).some((value) =>
+        value.includes("effective period"),
+      ),
+      true,
+    );
+
+    const futureTrust = clone(verified);
+    asRecord(asRecord(futureTrust["policy"])["trust"])[
+      "trustedCopyObservedAt"
+    ] = "2027-01-01T00:00:00Z";
+    const futureTrustPath = await writeJson(
+      directory,
+      "future-trust.json",
+      futureTrust,
+    );
+    const futureTrustResult = runCli([
+      "review",
+      "--input",
+      futureTrustPath,
+    ]);
+    assert.equal(futureTrustResult.status, 3, futureTrustResult.stderr);
+    const futureTrustReport = JSON.parse(futureTrustResult.stdout) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(
+      asRecord(futureTrustReport["policyAssessment"])["trustStatus"],
+      "unverified",
+    );
+    assert.equal(
+      (futureTrustReport["limitations"] as string[]).some((value) =>
+        value.includes("observation time"),
+      ),
+      true,
+    );
+    assert.equal(
+      futureTrustResult.stdout.includes("2027-01-01"),
+      false,
+    );
+
+    const futureEvidence = clone(verified);
+    const evidence = (
+      asRecord(futureEvidence["reviewOptions"])[
+        "paymentSourceEvidence"
+      ] as Record<string, unknown>[]
+    )[0];
+    assert.notEqual(evidence, undefined);
+    asRecord(evidence)["observedAt"] = "2027-01-01T00:00:00Z";
+    asRecord(evidence)["reportedSource"] = "allowance";
+    const futureEvidencePath = await writeJson(
+      directory,
+      "future-evidence.json",
+      futureEvidence,
+    );
+    const futureEvidenceResult = runCli([
+      "review",
+      "--input",
+      futureEvidencePath,
+    ]);
+    assert.equal(
+      futureEvidenceResult.status,
+      3,
+      futureEvidenceResult.stderr,
+    );
+    const futureEvidenceReport = JSON.parse(
+      futureEvidenceResult.stdout,
+    ) as Record<string, unknown>;
+    assert.equal((await schema()).validate(futureEvidenceReport).valid, true);
+    assert.equal(
+      (futureEvidenceReport["findings"] as Record<string, unknown>[]).some(
+        (finding) => finding["severity"] === "error",
+      ),
+      false,
+    );
+    assert.equal(
+      (futureEvidenceReport["limitations"] as string[]).some((value) =>
+        value.includes("Payment source evidence observed after asOf"),
+      ),
+      true,
+    );
+    assert.equal(
+      futureEvidenceResult.stdout.includes("2027-01-01"),
+      false,
+    );
+
+    const mixedEvidence = clone(verified);
+    const evidenceList = asRecord(mixedEvidence["reviewOptions"])[
+      "paymentSourceEvidence"
+    ] as Record<string, unknown>[];
+    evidenceList.push({
+      reportedSource: "allowance",
+      observedAt: "2027-01-01T00:00:00Z",
+      sourceRef: {
+        sourceId: "synthetic-future-source",
+        evidencePath: "/reportedSource",
+      },
+    });
+    const mixedEvidencePath = await writeJson(
+      directory,
+      "mixed-evidence.json",
+      mixedEvidence,
+    );
+    const mixedEvidenceResult = runCli([
+      "review",
+      "--input",
+      mixedEvidencePath,
+    ]);
+    assert.equal(mixedEvidenceResult.status, 3, mixedEvidenceResult.stderr);
+    const mixedEvidenceReport = JSON.parse(
+      mixedEvidenceResult.stdout,
+    ) as Record<string, unknown>;
+    assert.equal(
+      (mixedEvidenceReport["limitations"] as string[]).some((value) =>
+        value.includes("Payment source evidence observed after asOf"),
+      ),
+      true,
+    );
+    assert.equal(
+      mixedEvidenceResult.stdout.includes("2027-01-01"),
+      false,
+    );
+
+    const unconfirmed = clone(verified);
+    asRecord(asRecord(unconfirmed["policy"])["trust"])["userConfirmed"] =
+      false;
+    const unconfirmedPath = await writeJson(
+      directory,
+      "unconfirmed.json",
+      unconfirmed,
+    );
+    const unconfirmedResult = runCli([
+      "review",
+      "--input",
+      unconfirmedPath,
+    ]);
+    assert.equal(unconfirmedResult.status, 3, unconfirmedResult.stderr);
+    const unconfirmedReport = JSON.parse(unconfirmedResult.stdout) as Record<
+      string,
+      unknown
+    >;
+    assert.equal(
+      asRecord(unconfirmedReport["policyAssessment"])["trustStatus"],
+      "unverified",
+    );
+    assert.equal(
+      (unconfirmedReport["limitations"] as string[]).some((value) =>
+        value.includes("user confirmation is absent"),
+      ),
+      true,
+    );
+
+    const offsetTime = clone(verified);
+    asRecord(offsetTime["policy"])["effectiveFrom"] =
+      "2026-12-17T00:00:00+00:00";
+    const offsetTimePath = await writeJson(
+      directory,
+      "offset-time.json",
+      offsetTime,
+    );
+    const offsetTimeResult = runCli([
+      "review",
+      "--input",
+      offsetTimePath,
+    ]);
+    assert.equal(offsetTimeResult.status, 2);
+    assert.equal(offsetTimeResult.stdout, "");
+    const offsetTimeError = parseError(offsetTimeResult.stderr);
+    assert.equal(offsetTimeError.issues[0]?.code, "AS_OF_INVALID");
+    assert.equal(offsetTimeError.issues[0]?.path, "/policy/effectiveFrom");
+  });
+});
+
+test("review forbids synthetic mixing and derived relabeling", async () => {
+  await withTempDir(async (directory) => {
+    const base = await readJson(reviewInputPath);
+    const verified = clone(base);
+    asRecord(asRecord(verified["draft"])["adapter"])["mappingStatus"] = "verified";
+    const controlPath = await writeJson(directory, "origin-control.json", verified);
+    const control = runCli(["review", "--input", controlPath]);
+    assert.equal(control.status, 0, control.stderr);
+
+    const mixedDerived = clone(verified);
+    mixedDerived["dataOrigin"] = "derived";
+    asRecord(mixedDerived["policy"])["dataOrigin"] = "user_provided_redacted";
+    const mixedDerivedPath = await writeJson(
+      directory,
+      "mixed-derived.json",
+      mixedDerived,
+    );
+    const mixedDerivedResult = runCli([
+      "review",
+      "--input",
+      mixedDerivedPath,
+    ]);
+    assert.equal(mixedDerivedResult.status, 2);
+    assert.equal(mixedDerivedResult.stdout, "");
+    const mixedDerivedError = parseError(mixedDerivedResult.stderr);
+    assert.equal(mixedDerivedError.issues[0]?.code, "PROVENANCE_MISMATCH");
+    assert.equal(mixedDerivedError.issues[0]?.path, "/policy/dataOrigin");
+    assert.equal(mixedDerivedResult.stderr.includes("derived"), false);
+
+    const mixedSynthetic = clone(verified);
+    asRecord(mixedSynthetic["policy"])["dataOrigin"] =
+      "user_provided_redacted";
+    const mixedSyntheticPath = await writeJson(
+      directory,
+      "mixed-synthetic.json",
+      mixedSynthetic,
+    );
+    const mixedSyntheticResult = runCli([
+      "review",
+      "--input",
+      mixedSyntheticPath,
+    ]);
+    assert.equal(mixedSyntheticResult.status, 2);
+    assert.equal(mixedSyntheticResult.stdout, "");
+    assert.equal(
+      parseError(mixedSyntheticResult.stderr).issues[0]?.code,
+      "PROVENANCE_MISMATCH",
+    );
+
+    const hiddenSynthetic = clone(verified);
+    hiddenSynthetic["dataOrigin"] = "derived";
+    const hiddenSyntheticPath = await writeJson(
+      directory,
+      "hidden-synthetic.json",
+      hiddenSynthetic,
+    );
+    const hiddenSyntheticResult = runCli([
+      "review",
+      "--input",
+      hiddenSyntheticPath,
+    ]);
+    assert.equal(hiddenSyntheticResult.status, 2);
+    assert.equal(hiddenSyntheticResult.stdout, "");
+    assert.equal(
+      parseError(hiddenSyntheticResult.stderr).issues[0]?.code,
+      "PROVENANCE_MISMATCH",
+    );
+
+    const reverseMixed = clone(verified);
+    reverseMixed["dataOrigin"] = "user_provided_redacted";
+    asRecord(reverseMixed["policy"])["dataOrigin"] = "user_provided_redacted";
+    const reverseMixedPath = await writeJson(
+      directory,
+      "reverse-mixed.json",
+      reverseMixed,
+    );
+    const reverseMixedResult = runCli([
+      "review",
+      "--input",
+      reverseMixedPath,
+    ]);
+    assert.equal(reverseMixedResult.status, 2);
+    assert.equal(reverseMixedResult.stdout, "");
+    const reverseMixedError = parseError(reverseMixedResult.stderr);
+    assert.equal(reverseMixedError.issues[0]?.code, "PROVENANCE_MISMATCH");
+    assert.equal(reverseMixedError.issues[0]?.path, "/draft/dataOrigin");
+  });
+});
+
 test("reconcile exit codes separate discrepancy, indeterminate, and unsupported input", async () => {
   await withTempDir(async (directory) => {
     const base = await readJson(reconcileInputPath);

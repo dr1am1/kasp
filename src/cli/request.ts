@@ -1,5 +1,9 @@
 import { parseStrictUtcTimestamp } from "../baseline/time.js";
 import { parseStrictImportJson } from "../io/import.js";
+import {
+  NEUTRAL_DRAFT_PAYLOAD_ADAPTER_VERSION,
+  NEUTRAL_DRAFT_SOURCE_DOCUMENT_VERSION,
+} from "../io/profile.js";
 import type { ReconcileScopeEvidence } from "../reconcile/types.js";
 import type { ReviewDataOrigin } from "../review/output.js";
 import {
@@ -125,6 +129,15 @@ const ASSET_BINDING_KEYS = [
 ] as const;
 const TIME_WINDOW_KEYS = ["from", "to"] as const;
 
+const POLICY_TIME_LIMITATION =
+  "Policy effective period does not cover asOf; policy trust was not accepted.";
+const POLICY_OBSERVED_FUTURE_LIMITATION =
+  "Policy trusted-copy observation time is later than asOf; trusted-copy evidence was not accepted.";
+const POLICY_USER_CONFIRMATION_LIMITATION =
+  "Policy user confirmation is absent; present trusted-copy fields were not accepted as confirmed trust.";
+const PAYMENT_EVIDENCE_FUTURE_LIMITATION =
+  "Payment source evidence observed after asOf was excluded; it cannot prove or contradict the draft.";
+
 export interface ReviewCliRequest {
   readonly inputVersion: typeof REVIEW_INPUT_VERSION;
   readonly asOf: string;
@@ -133,6 +146,7 @@ export interface ReviewCliRequest {
   readonly policy: PolicyInput;
   readonly draft: DraftInput;
   readonly reviewOptions: ReviewOptions;
+  readonly reviewLimitations: readonly string[];
 }
 
 export interface ReconcileCliRequest {
@@ -319,11 +333,35 @@ function checkDataOrigin(
   requestOrigin: ReviewDataOrigin,
   path: string,
 ): CliIssue | undefined {
-  if (
-    requestOrigin !== "derived" &&
-    record["dataOrigin"] !== requestOrigin
-  ) {
+  if (record["dataOrigin"] !== requestOrigin) {
     return cliIssue("PROVENANCE_MISMATCH", childPath(path, "dataOrigin"));
+  }
+  return undefined;
+}
+
+function checkDraftAdapterVersions(
+  record: Record<string, unknown>,
+  path: string,
+): CliIssue | undefined {
+  const adapter = record["adapter"];
+  if (!isRecord(adapter)) {
+    return undefined;
+  }
+  const adapterPath = childPath(path, "adapter");
+  if (adapter["adapterVersion"] !== NEUTRAL_DRAFT_PAYLOAD_ADAPTER_VERSION) {
+    return cliIssue(
+      "PAYLOAD_ADAPTER_UNSUPPORTED",
+      childPath(adapterPath, "adapterVersion"),
+    );
+  }
+  if (
+    adapter["sourceDocumentVersion"] !==
+    NEUTRAL_DRAFT_SOURCE_DOCUMENT_VERSION
+  ) {
+    return cliIssue(
+      "DOCUMENT_VERSION_UNSUPPORTED",
+      childPath(adapterPath, "sourceDocumentVersion"),
+    );
   }
   return undefined;
 }
@@ -331,16 +369,10 @@ function checkDataOrigin(
 function toPolicyInput(
   record: Record<string, unknown>,
   expectedTargetVersion: string,
+  trustStatus: PolicyTrustStatus,
 ): PolicyInput {
-  const trust = record["trust"] as Record<string, unknown>;
   const budget = record["budgetLimits"] as Record<string, unknown>;
   const sourcePolicy = record["paymentSourcePolicy"] as Record<string, unknown>;
-  const trustStatus: PolicyTrustStatus =
-    trust["trustedCopyStatus"] === "present"
-      ? "trusted_copy_present"
-      : trust["source"] === "unknown"
-        ? "unknown"
-        : "unverified";
   return Object.freeze({
     policyId: record["policyId"] as string,
     targetVersion: expectedTargetVersion,
@@ -362,6 +394,91 @@ function toPolicyInput(
       ]),
     }),
   });
+}
+
+interface PolicyTimeAssessment {
+  readonly trustStatus: PolicyTrustStatus;
+  readonly limitations: readonly string[];
+}
+
+function assessPolicyTimeAndTrust(
+  record: Record<string, unknown>,
+  asOfMs: number,
+):
+  | { readonly ok: true; readonly assessment: PolicyTimeAssessment }
+  | { readonly ok: false; readonly issue: CliIssue } {
+  const effectiveFromMs = parseStrictUtcTimestamp(record["effectiveFrom"]);
+  if (effectiveFromMs === undefined) {
+    return {
+      ok: false,
+      issue: cliIssue("AS_OF_INVALID", "/policy/effectiveFrom"),
+    };
+  }
+  let expiresAtMs: number | undefined;
+  if (record["expiresAt"] !== undefined) {
+    expiresAtMs = parseStrictUtcTimestamp(record["expiresAt"]);
+    if (expiresAtMs === undefined) {
+      return {
+        ok: false,
+        issue: cliIssue("AS_OF_INVALID", "/policy/expiresAt"),
+      };
+    }
+  }
+  const trust = record["trust"] as Record<string, unknown>;
+  let trustedObservedAtMs: number | undefined;
+  if (trust["trustedCopyObservedAt"] !== undefined) {
+    trustedObservedAtMs = parseStrictUtcTimestamp(
+      trust["trustedCopyObservedAt"],
+    );
+    if (trustedObservedAtMs === undefined) {
+      return {
+        ok: false,
+        issue: cliIssue(
+          "AS_OF_INVALID",
+          "/policy/trust/trustedCopyObservedAt",
+        ),
+      };
+    }
+  }
+
+  const limitations: string[] = [];
+  const periodCoversAsOf =
+    effectiveFromMs <= asOfMs &&
+    (expiresAtMs === undefined || asOfMs < expiresAtMs);
+  if (!periodCoversAsOf) {
+    limitations.push(POLICY_TIME_LIMITATION);
+  }
+  const trustedObservedAtIsPast =
+    trustedObservedAtMs === undefined || trustedObservedAtMs <= asOfMs;
+  if (!trustedObservedAtIsPast) {
+    limitations.push(POLICY_OBSERVED_FUTURE_LIMITATION);
+  }
+  const userConfirmed = trust["userConfirmed"] === true;
+  if (trust["trustedCopyStatus"] === "present" && !userConfirmed) {
+    limitations.push(POLICY_USER_CONFIRMATION_LIMITATION);
+  }
+
+  let trustStatus: PolicyTrustStatus;
+  if (trust["source"] === "unknown") {
+    trustStatus = "unknown";
+  } else if (
+    trust["trustedCopyStatus"] === "present" &&
+    trust["source"] === "user_supplied_outside_kasp" &&
+    userConfirmed &&
+    periodCoversAsOf &&
+    trustedObservedAtIsPast
+  ) {
+    trustStatus = "trusted_copy_present";
+  } else {
+    trustStatus = "unverified";
+  }
+  return {
+    ok: true,
+    assessment: Object.freeze({
+      trustStatus,
+      limitations: Object.freeze(limitations),
+    }),
+  };
 }
 
 function toDraftInput(
@@ -692,7 +809,8 @@ export function parseReviewRequest(
     ]);
   }
   const asOf = value["asOf"];
-  if (typeof asOf !== "string" || parseStrictUtcTimestamp(asOf) === undefined) {
+  const asOfMs = parseStrictUtcTimestamp(asOf);
+  if (typeof asOf !== "string" || asOfMs === undefined) {
     return fail([cliIssue("AS_OF_INVALID", "/asOf")]);
   }
   const expectedTargetVersion = value["expectedTargetVersion"];
@@ -737,6 +855,12 @@ export function parseReviewRequest(
   );
   if (draftTargetIssue !== undefined) return fail([draftTargetIssue]);
 
+  const draftVersionIssue = checkDraftAdapterVersions(
+    draftResult.record,
+    "/draft",
+  );
+  if (draftVersionIssue !== undefined) return fail([draftVersionIssue]);
+
   const policyOrigin = checkDataOrigin(
     policyResult.record,
     dataOrigin as ReviewDataOrigin,
@@ -750,6 +874,12 @@ export function parseReviewRequest(
   );
   if (draftOrigin !== undefined) return fail([draftOrigin]);
 
+  const policyTime = assessPolicyTimeAndTrust(policyResult.record, asOfMs);
+  if (!policyTime.ok) return fail([policyTime.issue]);
+  const reviewLimitations: string[] = [
+    ...policyTime.assessment.limitations,
+  ];
+
   let reviewOptions: ReviewOptions = {};
   if (value["reviewOptions"] !== undefined) {
     const optionsResult = parseReviewOptions(
@@ -759,15 +889,42 @@ export function parseReviewRequest(
     if (!optionsResult.ok) return fail([optionsResult.issue]);
     reviewOptions = optionsResult.value;
   }
+  if (reviewOptions.paymentSourceEvidence !== undefined) {
+    const kept: PaymentSourceEvidence[] = [];
+    let excludedFuture = false;
+    for (const entry of reviewOptions.paymentSourceEvidence) {
+      const observedAtMs = parseStrictUtcTimestamp(entry.observedAt);
+      if (observedAtMs === undefined) {
+        return fail([cliIssue("AS_OF_INVALID", "/reviewOptions/paymentSourceEvidence")]);
+      }
+      if (observedAtMs > asOfMs) {
+        excludedFuture = true;
+      } else {
+        kept.push(entry);
+      }
+    }
+    if (excludedFuture) {
+      reviewLimitations.push(PAYMENT_EVIDENCE_FUTURE_LIMITATION);
+      reviewOptions = Object.freeze({
+        ...reviewOptions,
+        paymentSourceEvidence: Object.freeze(kept),
+      });
+    }
+  }
 
   const request: ReviewCliRequest = Object.freeze({
     inputVersion: REVIEW_INPUT_VERSION,
     asOf,
     expectedTargetVersion,
     dataOrigin: dataOrigin as ReviewDataOrigin,
-    policy: toPolicyInput(policyResult.record, expectedTargetVersion),
+    policy: toPolicyInput(
+      policyResult.record,
+      expectedTargetVersion,
+      policyTime.assessment.trustStatus,
+    ),
     draft: toDraftInput(draftResult.record, expectedTargetVersion),
     reviewOptions,
+    reviewLimitations: Object.freeze([...reviewLimitations]),
   });
   return Object.freeze({ status: "ok", request });
 }
@@ -848,6 +1005,13 @@ export function parseReconcileRequest(
   if (value["scope"] !== undefined) {
     const scopeIssue = validateScopeKeys(value["scope"]);
     if (scopeIssue !== undefined) return fail([scopeIssue]);
+  }
+  if (value["draft"] !== undefined && isRecord(value["draft"])) {
+    const draftVersionIssue = checkDraftAdapterVersions(
+      value["draft"],
+      "/draft",
+    );
+    if (draftVersionIssue !== undefined) return fail([draftVersionIssue]);
   }
 
   const request: ReconcileCliRequest = Object.freeze({
