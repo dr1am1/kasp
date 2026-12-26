@@ -1,0 +1,63 @@
+{
+  "inputVersion": "kasp.cli-review.v1",
+  "asOf": "2026-12-21T00:00:00Z",
+  "expectedTargetVersion": "synthetic-kite-2026-12",
+  "dataOrigin": "synthetic",
+  "policy": {
+    "schemaVersion": "kasp.policy.v1",
+    "kind": "policy",
+    "dataOrigin": "synthetic",
+    "policyId": "policy-synthetic-review-output",
+    "effectiveFrom": "2026-12-17T00:00:00Z",
+    "targetVersion": "synthetic-kite-2026-12",
+    "trust": {
+      "source": "user_supplied_outside_kasp",
+      "userConfirmed": true,
+      "trustedCopyStatus": "present",
+      "trustedCopySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "trustedCopyObservedAt": "2026-12-17T00:05:00Z"
+    },
+    "budgetLimits": {
+      "currency": "USDC",
+      "perCallLimit": "0.25",
+      "totalLimit": "2.00"
+    },
+    "ttlLimitSeconds": 3600,
+    "paymentSourcePolicy": {
+      "preferred": "separate_session",
+      "disallowed": ["allowance"]
+    }
+  },
+  "draft": {
+    "schemaVersion": "kasp.draft.v1",
+    "kind": "draft",
+    "dataOrigin": "synthetic",
+    "sourceType": "unapproved_draft",
+    "baselineEligible": false,
+    "targetVersion": "synthetic-kite-2026-12",
+    "adapter": {
+      "adapterVersion": "0.1.0",
+      "sourceDocumentVersion": "kasp.draft.v1",
+      "mappingStatus": "assumed"
+    },
+    "proposedTerms": {
+      "currency": "USDC",
+      "perCallLimit": "0.25",
+      "totalLimit": "1.50",
+      "ttlSeconds": 1800,
+      "paymentSource": "separate_session"
+    }
+  },
+  "reviewOptions": {
+    "paymentSourceEvidence": [
+      {
+        "reportedSource": "separate_session",
+        "observedAt": "2026-12-20T00:00:00Z",
+        "sourceRef": {
+          "sourceId": "synthetic-source-observation",
+          "evidencePath": "/reportedSource"
+        }
+      }
+    ]
+  }
+}

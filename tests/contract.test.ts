@@ -48,12 +48,13 @@ test("CLI validates fixtures and exits nonzero for an unknown command", async ()
   assert.match(valid.stdout, /fixtures passed/);
   assert.doesNotMatch(valid.stdout, /\b(?:shellCommand|approvalUrl|paymentUrl)\b/i);
 
-  const unknown = spawnSync(process.execPath, [cli, "review"], {
+  const unknown = spawnSync(process.execPath, [cli, "frobnicate"], {
     cwd: packageRoot,
     encoding: "utf8",
   });
   assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /not implemented/);
+  assert.match(unknown.stderr, /CLI_USAGE/);
+  assert.match(unknown.stderr, /usage: kasp/);
 });
 
 test("loading the package has no filesystem writes or network imports", async () => {
@@ -62,4 +63,3 @@ test("loading the package has no filesystem writes or network imports", async ()
   const source = await readFile(join(packageRoot, "src", "schema.ts"), "utf8");
   assert.doesNotMatch(source, /node:http|node:https|node:net|fetch\(/);
 });
-

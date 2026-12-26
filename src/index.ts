@@ -214,3 +214,45 @@ export {
   reconcileExitCode,
   serializeReconcileJson,
 } from "./reconcile/reconcile.js";
+export {
+  CLI_ERROR_CODES,
+  cliIssue,
+  normalizeCliIssues,
+  serializeCliError,
+  type CliErrorCode,
+  type CliIssue,
+  type CliIssueCode,
+  type CliIssueDetails,
+} from "./cli/errors.js";
+export {
+  CLI_MAX_OPTION_ENTRIES,
+  CLI_MAX_PAGES,
+  CLI_REQUEST_LIMITS,
+  RECONCILE_INPUT_VERSION,
+  REVIEW_INPUT_VERSION,
+  parseReconcileRequest,
+  parseReviewRequest,
+  type CliRequestResult,
+  type ReconcileCliRequest,
+  type ReviewCliRequest,
+} from "./cli/request.js";
+export {
+  CLI_USAGE,
+  parseCliArgs,
+  type CliInvocation,
+  type CliOutputFormat,
+  type HelpInvocation,
+  type ReconcileInvocation,
+  type ReviewInvocation,
+  type UnsupportedInvocation,
+  type ValidateFixturesInvocation,
+} from "./cli/args.js";
+export {
+  REVIEW_EXIT_CODES,
+  REVIEW_EXIT_CODE_NAMES,
+  reviewExitCode,
+  runReconcileCli,
+  runReviewCli,
+  type CliExecutionResult,
+  type ReviewExitCode,
+} from "./cli/run.js";

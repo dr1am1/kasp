@@ -85,8 +85,9 @@ runtime enforcement.
 
 ## Not implemented in D3
 
-- CLI `review` and the CLI exit-code contract (D6 provides the projection API;
-  D7 provides the offline baseline API, but neither wires a CLI command).
+- CLI `review` and the CLI exit-code contract in D3 itself (D6 provides the
+  projection API; D9 wires the CLI with a strict request envelope and exit
+  codes; see [cli.md](./cli.md)).
 - Quote/asset comparison, call-count modeling, buffering, rounding, or
   cross-chain routing-cost aggregation.
 - Input fields for price buffers, call counts, or rounding policies. Their

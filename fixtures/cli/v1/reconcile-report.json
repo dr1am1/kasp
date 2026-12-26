@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "kasp.reconcile.v1",
+  "kind": "reconcile_report",
+  "dataOrigin": "synthetic",
+  "generatedAt": "2026-12-17T02:05:00.000Z",
+  "projectVersion": "0.1.0",
+  "baselineType": "user_claim",
+  "conclusion": "no_discrepancy_in_covered_fields",
+  "coverage": {
+    "scope": "subset",
+    "pagesProvided": 2,
+    "recordsExamined": 3,
+    "providerCoverageClaim": "subset",
+    "limitations": [
+      "Activity pages are marked partially redacted; only visible fields were examined.",
+      "Only the provided activity pages were examined; this is a subset, not an account-wide ledger.",
+      "Provider coverage is declared as a subset."
+    ]
+  },
+  "findings": [],
+  "limitations": [
+    "A subset of activity records cannot prove complete account spend or full compliance.",
+    "Baseline is a user-transcribed claim only; this is not an official authorization check.",
+    "KASP does not verify transaction authenticity, delivery, or on-chain finality.",
+    "No transaction hashes, RPCs, URLs, or external sources were accessed.",
+    "Policy and baseline are separate inputs; a policy cannot substitute for an approval baseline.",
+    "Provider coverage claims are self-declared and not independently verified."
+  ]
+}

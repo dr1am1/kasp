@@ -3,8 +3,10 @@
 D8 adds a pure, offline reconciliation API in `src/reconcile/`. It consumes the
 D7 baseline decision and one or more `kasp.activity.v1` pages, checks coverage
 and exact activity facts, and emits a deterministic `kasp.reconcile.v1`
-`reconcile_report` JSON document. It does not wire a CLI command, add Markdown
-output, or implement D9/D10 packaging/integration.
+`reconcile_report` JSON document. D9 wires this JSON to the `kasp reconcile`
+CLI through a strict `kasp.cli-reconcile.v1` request envelope; reconcile
+Markdown output and D10 hardening remain unimplemented. See
+[cli.md](./cli.md) for the CLI contract.
 
 ## Public API
 
@@ -229,5 +231,7 @@ When defects coexist, the conclusion priority is:
   self-declared and not independently verified.
 - KASP does not access transaction hashes, RPCs, URLs, account state, or
   credentials, and does not generate shell commands or move funds.
-- D8 does not implement CLI wiring, Markdown projection, D9 packaging, D10
-  hardening, or real KASP CLI compatibility claims.
+- D8 did not itself implement CLI wiring, Markdown output, or packaging; D9
+  adds the CLI JSON wiring, synthetic demo, pack smoke test, and Node 22 CI.
+  D10 hardening and real `kpass`/Skills compatibility claims remain out of
+  scope.

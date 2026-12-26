@@ -1,9 +1,9 @@
 # Approval baseline and claim model
 
 D7 adds a pure, offline baseline determination API in `src/baseline/`. It is
-intended for D8 reconciliation, which is not implemented here. It does not
-select a baseline by guessing, does not inspect activity records, and does not
-turn a successful parse into a claim of compliance.
+consumed by the D8 reconciliation API and the D9 offline CLI; D7 itself does
+not inspect activity records or turn a successful parse into a claim of
+compliance. It does not select a baseline by guessing.
 
 ## Public API
 

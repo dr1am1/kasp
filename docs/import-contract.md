@@ -312,14 +312,21 @@ Repeated calls with the same input produce byte-identical output. The output
 and its nested objects are frozen, and the input string/byte array is not
 mutated.
 
-## Not implemented in D5
+## Historical D5 scope and current status
 
-- No CLI `import`, `review`, or reconcile command wiring. `kasp` still only
-  exposes the fixture validation skeleton and rejects `review` with exit code
-  2.
-- No `kasp.review.v1` report projection, Markdown output, or exit-code mapping
-  (D6).
-- No real CLI/Skills adapter, sample fetch, or runtime compatibility claim.
-- No public-source sample acceptance or validation yet; only the synthetic
-  KASP-neutral profile is bundled.
-- No account, Passport, chain, or network verification.
+D5 itself did not wire a CLI command, add a report projection, or claim a real
+adapter:
+
+- D9 now wires `kasp review` and `kasp reconcile` on top of the D5 strict JSON
+  parser and the D1 schema bundle. The CLI adds its own strict
+  `kasp.cli-review.v1` / `kasp.cli-reconcile.v1` request envelopes; there is
+  still no CLI `import` command, and the D5 neutral import profile remains a
+  synthetic sample profile rather than a verified runtime adapter.
+- D6/D9 supply `kasp.review.v1` JSON/Markdown projection and the review CLI
+  exit-code mapping; D7/D8/D9 supply baseline selection and
+  `kasp.reconcile.v1` CLI JSON with exit codes 0/1/2/3.
+- No real CLI/Skills adapter, sample fetch, or runtime compatibility claim is
+  bundled. Only the synthetic KASP-neutral profile and synthetic samples are
+  present; public-source sample acceptance awaits a reviewed sample.
+- No account, Passport, chain, network, credential, or funds operation is
+  implemented.
