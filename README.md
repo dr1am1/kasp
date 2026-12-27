@@ -1,178 +1,240 @@
 # KASP
 
-KASP is an offline reviewer for Kite agent payment proposals and a bounded
-reconciler for user-provided payment evidence. It is not an official Kite
-product, a payment client, or a settlement verifier.
+KASP 是一个离线、确定性的付款提案审阅器和付款证据对账器。
 
-## Status
+它使用版本化的中性 JSON 文档，帮助用户检查：
 
-This repository contains the D1 project skeleton and incremental offline work
-through D10. The deterministic offline CLI commands `validate-fixtures`,
-`review`, and `reconcile` are wired. The v1 schemas, synthetic fixtures,
-contract tests, and CLI integration tests in this repository prove only KASP's
-own structure and validation behavior. They do not prove Passport or real
-`kpass`/Skills runtime behavior.
+- 用户政策与未批准付款草案之间是否存在本地冲突；
+- 用户提供的获批条款或条款主张，是否能与 activity 记录进行有限对账；
+- 输入是否完整、可比较、来源一致，或应该返回不可判定。
 
-The project is intentionally offline:
+KASP 不是 Kite 官方产品，也不是 `kpass`、Skills、Passport 或链上结算
+系统的适配器。
 
-- It does not call Passport, `kpass`, `ksearch`, RPCs, or arbitrary URLs.
-- It does not read `.env`, Passport sessions, keys, tokens, or account data.
-- It does not generate shell commands, approve payments, or spend funds.
-- It does not call a language model.
+## 能做什么
 
-## Requirements
+### 审阅付款草案
 
-- Node.js 22 (`>=22 <23`)
-- npm
+```sh
+kasp review --input <file> --format json
+kasp review --input <file> --format markdown
+```
 
-## Offline CLI
+`review` 比较用户 policy 和未批准 draft，检查：
+
+- 单笔限额、总额限额、TTL 和精确金额；
+- 付款来源及其证据；
+- 目标版本、文档版本和数据来源；
+- policy 信任状态、显式时间边界和未来证据；
+- 能力约束的本地分类和未确认条件。
+
+draft 永远不会被提升为获批基线。JSON 和 Markdown 使用同一个确定性
+审阅投影，因此两种输出的状态和 findings 一致。
+
+### 对账付款活动
+
+```sh
+kasp reconcile --input <file> --format json
+```
+
+`reconcile` 将 activity 页面与以下一种基线比较：
+
+- `official_post_approval`：用户提供并标注为获批后的官方记录；
+- `user_claim`：用户转录或用户声明；
+- `none`：没有可用获批基线。
+
+它检查：
+
+- 页码、缺页、重复页、乱序、截断和覆盖声明；
+- 来源、脱敏状态、导出时间和未来页面；
+- 重复 record ID、金额冲突和状态冲突；
+- service、session、资产和时间窗口关联；
+- 精确的单笔和总额限制；
+- 付款来源和批准时间窗口。
+
+当证据不足或互相矛盾时，结果是 `indeterminate`，不会静默通过。
+
+### 校验合成 fixture
 
 ```sh
 kasp validate-fixtures
-kasp review --input <file> [--format json|markdown]
-kasp reconcile --input <file> [--format json]
-kasp --help
 ```
 
-`review` reads a strict `kasp.cli-review.v1` request and emits the
-schema-valid `kasp.review.v1` report as JSON or whitelist Markdown.
-`reconcile` reads a strict `kasp.cli-reconcile.v1` request (baseline or claim,
-explicit scope evidence, and one or more activity pages) and emits the
-schema-valid `kasp.reconcile.v1` report. Both require an explicit UTC `asOf`
-and exact `expectedTargetVersion` in the request; neither reads the clock,
-environment, credentials, network, or subprocess state.
+该命令校验仓库内的合成 valid/invalid fixture 与 KASP schema。
 
-Requests are exact: draft adapter versions are locked to the D5 neutral
-profile (`adapterVersion` `0.1.0`, `sourceDocumentVersion` `kasp.draft.v1`) in
-both `review` and `reconcile`; policy/trust/payment-source evidence timestamps
-are validated against the explicit `asOf` (future or expired evidence cannot
-pass or create a conflict, and `userConfirmed: false` is not trusted); and
-every embedded document must have exactly the request's `dataOrigin`
-(`derived` cannot hide a synthetic label or allow synthetic/non-synthetic
-mixing).
+## 不能做什么
 
-Inputs are explicit local files only. URL-shaped paths and network/UNC paths
-are rejected; paths or URLs inside JSON are treated as untrusted data and are
-never dereferenced. Errors are deterministic stderr objects containing only
-fixed issue codes, safe field paths, and numeric length/limit summaries; raw
-payload text, unknown key names, and filesystem paths are not echoed.
+KASP 有意不做以下事情：
 
-Review exit codes are `0` (no local conflict in covered fields under trusted
-evidence), `1` (hard local conflict), `2` (unsupported CLI/input), and `3`
-(indeterminate or unverified). Reconcile exit codes are the D8 conclusion
-codes: `0` no discrepancy in covered fields, `1` discrepancy, `2` unsupported
-input, `3` indeterminate. None of these is an approval, payment authorization,
-or account-wide compliance verdict. See [docs/cli.md](./docs/cli.md) for the
-exact request envelopes, bounds, privacy rules, synthetic demo, pack smoke
-test, and CI details.
+- 不调用 Passport、`kpass`、`ksearch`、RPC 或任意 URL；
+- 不读取凭据、token、密钥、session、`.env` 文件或账户数据；
+- 不创建 session，不批准付款，不签名，不移动资金；
+- 不生成 shell 命令，不调用语言模型，不读取当前系统时钟；
+- 不验证用户身份、文件真实性、交易交付或链上终局；
+- 不证明 provider 的覆盖声明是完整的；
+- 不把 schema 校验通过当作 Passport 强制执行的证明；
+- 不把 `user_claim` 当作官方授权；
+- 不提供真实 `kpass`/Skills 兼容适配器；
+- 不从 `ksearch` 获取当前 discovery 或 quote；
+- 不发布 npm 包，也不连接真实账户或外部 Kite 服务。
 
-## Synthetic end-to-end demo
+这些限制意味着：KASP 报告的是“给定输入中可比较字段的结果”，不是账户
+整体合规、付款授权或结算成功的判定。
 
-`fixtures/cli/v1/` contains clearly labelled synthetic review and two-page
-reconcile samples and the expected reconcile golden output. Run:
+## 怎么做的
+
+### 严格输入
+
+CLI 只接受一个显式本地输入文件。URL 形式路径、网络/UNC 路径、重复
+选项、多余参数和未知选项都会被拒绝。
+
+输入先经过有界严格 JSON 解析：
+
+- 最大 128 KiB；
+- 严格 UTF-8 和 JSON 语法；
+- 拒绝重复 key；
+- 限制嵌套深度、对象字段、数组项和字符串长度；
+- 拒绝未知字段、不支持的版本和不安全数值。
+
+CLI 请求使用两个中性版本：
+
+- `kasp.cli-review.v1`
+- `kasp.cli-reconcile.v1`
+
+两个请求都要求显式 UTC `asOf` 和精确的
+`expectedTargetVersion`。所有内嵌文档的 `dataOrigin` 必须与请求一致；
+`derived` 不能隐藏合成数据或混合合成与非合成文档。
+
+草案 adapter 版本固定为：
+
+```text
+adapterVersion:        0.1.0
+sourceDocumentVersion: kasp.draft.v1
+```
+
+不支持的版本不会被猜测、升级或 best-effort 解析。
+
+### 精确比较
+
+金额使用十进制和原子金额的精确模型，不使用浮点数比较。时间必须是
+显式 UTC 时间；未来证据、过期 policy、无效时间和不可比较的资产会被
+保守降级。
+
+对账先按来源和时间筛选可信记录，再按 record ID 分组。完全重复的记录
+不会重复计费；同一 ID 的金额或状态冲突会被排除并标记为不可判定。
+可信的明确超限不会被缺页、未来页或不可信重复记录掩盖。
+
+### 确定性和隐私
+
+报告会稳定排序 findings、限制和引用，并限制输出数量。报告不会回显
+原始 record ID、金额、provider、URL、路径、凭据或任意任务文本。
+
+输入错误写到 stderr，使用固定错误码和安全字段路径；成功报告使用固定
+schema。命令运行时不访问网络、不读取凭据、不启动 subprocess，也不写入
+consumer 目录。
+
+## 怎么用
+
+### 环境
+
+- Node.js 22（`>=22 <23`）
+- npm
+
+安装依赖并构建：
+
+```sh
+npm ci
+npm run build
+```
+
+### 运行示例
+
+```sh
+node dist/src/cli.js review \
+  --input fixtures/cli/v1/review-input.json \
+  --format json
+
+node dist/src/cli.js review \
+  --input fixtures/cli/v1/review-input.json \
+  --format markdown
+
+node dist/src/cli.js reconcile \
+  --input fixtures/cli/v1/reconcile-input.json \
+  --format json
+```
+
+也可以使用已安装的 `kasp` bin：
+
+```sh
+kasp review --input <file> --format json
+kasp reconcile --input <file> --format json
+```
+
+### 退出码
+
+`review`：
+
+| 代码 | 含义 |
+| ---: | --- |
+| `0` | 已覆盖字段没有本地冲突 |
+| `1` | 发现硬性本地冲突 |
+| `2` | CLI、文件、schema、版本或请求输入不支持 |
+| `3` | 证据不可判定、未验证或映射不足 |
+
+`reconcile`：
+
+| 代码 | 含义 |
+| ---: | --- |
+| `0` | 已覆盖字段没有差异 |
+| `1` | 发现已覆盖字段差异 |
+| `2` | 输入不支持 |
+| `3` | 证据不可判定或不足 |
+
+### 合成演示
+
+仓库内的 `fixtures/cli/v1/` 是合成数据，不代表真实账户或真实 Kite
+服务。运行：
 
 ```sh
 npm run demo
 ```
 
-The demo runs the built CLI twice per case in a clean environment, checks
-byte-for-byte determinism, schema validity, and expected exit codes, and writes
-generated outputs under the gitignored `reports/` directory. All sample
-identifiers, targets, providers, and records are invented; no real accounts,
-transactions, credentials, or external Kite services are involved.
+演示会：
 
-## Development
+- 构建 CLI；
+- 运行 review JSON、review Markdown 和 reconcile JSON；
+- 每个场景运行两次并比较字节级输出；
+- 校验 JSON schema 和预期退出码；
+- 将报告写入 gitignore 的 `reports/` 目录。
 
-Install dependencies from the package lock, then run the local checks:
+### 开发验证
 
 ```sh
-npm ci
 npm run check
-```
-
-Additional verification:
-
-```sh
 npm run demo
 npm run smoke:pack
 ```
 
-`npm run validate:fixtures` validates every synthetic fixture listed in
-`fixtures/v1/manifest.json` against `schemas/v1/kasp.schema.json`.
-`npm run smoke:pack` packs the tarball, installs it offline into a clean
-temporary directory outside the repository, and verifies the installed
-`bin.kasp` target for schema/fixtures, `review` JSON/Markdown, `reconcile` JSON,
-deterministic output, exit codes, no network/subprocess access, and no consumer
-writes. It starts from an isolated empty temporary npm cache, explicitly warms
-metadata/tarballs in a preparation phase, then performs the tarball install
-with `--offline` before the network/subprocess-denied runtime phase; no
-developer cache is used. The Node 22 CI workflow is
-`.github/workflows/ci.yml` and uses a cold runner cache path; real CI results
-are only claimed when that workflow runs.
+`npm run check` 执行类型检查、完整测试和全部 22 个 fixture 校验。
 
-Unsupported input versions are not downgraded or "best-effort" parsed.
+`npm run smoke:pack` 会在仓库外打包并安装 tarball，验证安装后的
+`bin.kasp`、schema、fixture、review、reconcile、确定性输出、错误退出码
+以及无网络/无 subprocess 运行。依赖准备阶段会使用隔离 npm cache 预热
+依赖，运行阶段使用 `--offline`。
 
-D2 supplies the exact money, TTL, and routing-cost primitives in
-`src/money.ts`; see `docs/money-model.md` for the comparison boundaries.
+`.github/workflows/ci.yml` 在 push 和 pull request 上使用 Node 22 运行
+`npm ci`、`npm run check`、`npm run demo` 和 `npm run smoke:pack`。
 
-D5 supplies a conservative, versioned import layer and a neutral JSON output
-model in `src/io/`; see `docs/import-contract.md`. It is not a verified CLI
-adapter and does not wire a new command into the CLI.
+## 相关文档
 
-D6 supplies the deterministic offline projection of
-`reviewPolicyAndDraft` into schema-valid `kasp.review.v1` JSON and
-whitelist Markdown in `src/review/`; see `docs/review-output.md`. The JSON and
-Markdown serializers share one frozen projection object. D6 is an API-only
-projection; D9 wires it to the `review` CLI and supplies the review exit-code
-mapping.
+- [CLI 契约](./docs/cli.md)
+- [金额模型](./docs/money-model.md)
+- [导入契约](./docs/import-contract.md)
+- [审阅输出](./docs/review-output.md)
+- [基线模型](./docs/baseline-model.md)
+- [对账规则](./docs/reconcile.md)
+- [运行时假设和止损路径](./docs/runtime-assumptions.md)
 
-D7 supplies the offline deterministic approval-baseline and claim model in
-`src/baseline/`; see `docs/baseline-model.md`. It distinguishes
-`official_post_approval`, `user_claim`, and `none`, rejects drafts as
-baselines, validates exact target/version/time/money/TTL boundaries, and
-exports an API-level exit-code mapping for D8.
+## 许可证
 
-D8 supplies the offline activity-coverage and reconciliation API in
-`src/reconcile/`; see `docs/reconcile.md`. It consumes the D7 baseline
-decision, validates multi-page coverage/pagination and explicit scope/asset
-evidence, performs exact per-call and total checks, and emits deterministic
-`kasp.reconcile.v1` JSON with exit codes 0/1/2/3. D9 wires this JSON to the
-`reconcile` CLI; reconcile Markdown remains unimplemented.
-
-D9 wires the offline CLI, adds strict `kasp.cli-review.v1` and
-`kasp.cli-reconcile.v1` request validation on top of the D5 parser, provides
-synthetic end-to-end samples and a reproducible demo, adds CLI integration
-tests, an offline tarball install smoke check, and a Node 22 CI workflow. See
-`docs/cli.md`. D10 adds cross-page metamorphic reconciliation tests, stable
-semantic page references, and a regression for identical failed duplicates.
-There is still no real adapter, network/account integration, or package
-publication.
-
-## Version fields
-
-The package version, schema revision, locked-source revision, and per-document
-input/output versions are declared in `VERSION.json`. Runtime version constants
-in `src/version.ts` are checked against that file by contract tests.
-
-Document `schemaVersion` values are exact. An unsupported version must be
-rejected rather than guessed or upgraded in place.
-
-## Trust boundary
-
-A parsed policy is not automatically a trusted policy. The policy schema
-records whether the file was supplied outside KASP and whether a read-only
-copy with a content digest is available. KASP can check internal structure and
-digest self-consistency only; it cannot prove user identity or that another
-process did not alter the file. Missing trusted-copy evidence must downgrade
-the applicable conclusions.
-
-Activity pages are user-provided subsets, not complete ledgers. Reports must
-state their baseline, covered fields, and limitations. KASP does not verify
-authenticity, delivery, or on-chain finality.
-
-## Source and assumption baseline
-
-`sources.lock.json` records the public sources and the one review revision
-known from the coordination plan. The review date is a planning snapshot, not
-a claim that the pages were fetched during D1. Items that require runtime or
-organizer verification are listed in `docs/runtime-assumptions.md`.
+MIT，详见 [`LICENSE`](./LICENSE)。
