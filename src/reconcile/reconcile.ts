@@ -145,7 +145,9 @@ function ref(sourceId: string, evidencePath: string): ReconcileSourceRef {
 }
 
 function pageSourceId(page: ValidPage): string {
-  return `activity-page-${page.inputIndex + 1}`;
+  // Page numbers are source semantics; input indexes change under harmless
+  // pagination reordering and must not make evidence references drift.
+  return `activity-page-${page.pageNumber}`;
 }
 
 function validDataOrigin(value: unknown): BaselineDocumentDataOrigin {
@@ -1111,12 +1113,6 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         hasIndeterminate = true;
         continue;
       }
-      if (first.record["status"] === "failed") {
-        reportLimitations.push(
-          "Failed activity records were excluded from spend checks.",
-        );
-        continue;
-      }
       coverageLimitations.push(
         "Duplicate event identifiers were detected; each event was counted at most once.",
       );
@@ -1130,6 +1126,12 @@ export function reconcileActivity(input: ReconcileInput): ReconcileOutput {
         `/records/${first.recordIndex}/recordId`,
         "Duplicate activity event identifier was detected.",
       );
+      if (first.record["status"] === "failed") {
+        reportLimitations.push(
+          "Failed activity records were excluded from spend checks.",
+        );
+        continue;
+      }
     }
     if (first.record["status"] === "failed") {
       reportLimitations.push(

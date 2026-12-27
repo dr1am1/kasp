@@ -3,8 +3,10 @@
 D9 wires the deterministic offline commands `kasp review` and
 `kasp reconcile` to the existing D3-D8 APIs, adds clearly labelled synthetic
 end-to-end samples, and adds an install/pack smoke check plus a Node 22 CI
-workflow. It does not add an official `kpass`/Skills adapter, contact any real
-service, read credentials, or publish a package. D10 hardening is not included.
+workflow. D10 adds metamorphic CLI/reconcile regressions for page order,
+duplicate status, and report truncation. It does not add an official
+`kpass`/Skills adapter, contact any real service, read credentials, or publish
+a package.
 
 Evidence level: this is **KASP's own offline schema and unit/integration
 evidence**, not a verified runtime integration. The synthetic samples and
@@ -298,10 +300,10 @@ or CI cache. CI results are only claimed when the workflow actually runs.
 Local verification covers both the locally installed Node `v24.19.0` and the
 cached Node 22.24.0 executable; the workflow remains the external CI check.
 
-## Not implemented in D9
+## Not implemented in D9/D10
 
-- No D10 hardening, property/regression expansion discovered by D9, or release
-  tagging.
+- No real `kpass`/Skills compatibility adapter, property coverage over arbitrary
+  external formats, or release tagging.
 - No real `kpass`/Skills command execution, adapter, network call, account or
   Passport read, credential handling, payment approval, or funds operation.
 - No package publication or remote-service integration.

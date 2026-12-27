@@ -861,6 +861,100 @@ test("reconcile exit codes separate discrepancy, indeterminate, and unsupported 
   });
 });
 
+test("CLI metamorphic regressions keep JSON and Markdown exit codes aligned and preserve truncation conclusions", async () => {
+  await withTempDir(async (directory) => {
+    const reviewBase = await readJson(reviewInputPath);
+    const reviewConflict = clone(reviewBase);
+    asRecord(asRecord(reviewConflict["draft"])["proposedTerms"])[
+      "perCallLimit"
+    ] = "0.50";
+    const reviewConflictPath = await writeJson(
+      directory,
+      "d10-review-conflict.json",
+      reviewConflict,
+    );
+    const json = runCli([
+      "review",
+      "--input",
+      reviewConflictPath,
+      "--format",
+      "json",
+    ]);
+    const markdown = runCli([
+      "review",
+      "--input",
+      reviewConflictPath,
+      "--format",
+      "markdown",
+    ]);
+    assert.equal(json.status, 1, json.stderr);
+    assert.equal(markdown.status, json.status);
+    assert.equal(json.stderr, "");
+    assert.equal(markdown.stderr, "");
+    const conflictReport = JSON.parse(json.stdout) as Record<string, unknown>;
+    assert.equal(conflictReport["outcome"], "completed");
+    assert.ok(
+      (conflictReport["findings"] as Record<string, unknown>[]).some(
+        (finding) => finding["severity"] === "error",
+      ),
+    );
+    assertNoUnsafeOutput(json.stdout);
+    assertNoUnsafeOutput(markdown.stdout);
+
+    const reconcileBase = await readJson(reconcileInputPath);
+    const basePage = asRecord(
+      (reconcileBase["activityPages"] as unknown[])[0],
+    );
+    const sourceRecord = asRecord(
+      (basePage["records"] as unknown[])[0],
+    );
+    const records: Record<string, unknown>[] = [];
+    for (let index = 0; index < 33; index += 1) {
+      const record = clone(sourceRecord);
+      record["recordId"] = `d10-unmapped-${index}`;
+      record["paymentSource"] = "allowance";
+      const amount = asRecord(record["amount"]);
+      asRecord(amount["asset"])["chain"] = "d10-other-chain";
+      records.push(record);
+    }
+    basePage["records"] = records;
+    asRecord(basePage["coverage"])["recordsOnPage"] = records.length;
+    asRecord(basePage["coverage"])["totalRecords"] = records.length;
+    reconcileBase["activityPages"] = [basePage];
+    const reconcilePath = await writeJson(
+      directory,
+      "d10-reconcile-truncated.json",
+      reconcileBase,
+    );
+    const first = runCli([
+      "reconcile",
+      "--input",
+      reconcilePath,
+      "--format",
+      "json",
+    ]);
+    const second = runCli([
+      "reconcile",
+      "--input",
+      reconcilePath,
+      "--format",
+      "json",
+    ]);
+    assert.equal(first.status, 1, first.stderr);
+    assert.equal(second.status, first.status);
+    assert.equal(second.stdout, first.stdout);
+    const report = JSON.parse(first.stdout) as Record<string, unknown>;
+    assert.equal(report["conclusion"], "discrepancy_detected");
+    assert.equal((report["findings"] as unknown[]).length, 64);
+    assert.ok(
+      (report["limitations"] as string[]).some((value) =>
+        value.includes("Findings were truncated:"),
+      ),
+    );
+    assertNoUnsafeOutput(first.stdout);
+  });
+});
+
 test("unsupported CLI inputs return fixed codes without echoing payloads or paths", async () => {
   await withTempDir(async (directory) => {
     const base = await readJson(reviewInputPath);

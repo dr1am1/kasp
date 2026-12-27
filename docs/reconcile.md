@@ -1,11 +1,12 @@
 # Offline activity coverage and reconciliation
 
-D8 adds a pure, offline reconciliation API in `src/reconcile/`. It consumes the
+D8 adds a pure, offline reconciliation API in `src/reconcile/`, with D10
+hardening for cross-page transformations and duplicate-status edge cases. It consumes the
 D7 baseline decision and one or more `kasp.activity.v1` pages, checks coverage
 and exact activity facts, and emits a deterministic `kasp.reconcile.v1`
 `reconcile_report` JSON document. D9 wires this JSON to the `kasp reconcile`
 CLI through a strict `kasp.cli-reconcile.v1` request envelope; reconcile
-Markdown output and D10 hardening remain unimplemented. See
+Markdown output remains unimplemented. See
 [cli.md](./cli.md) for the CLI contract.
 
 ## Public API
@@ -146,7 +147,8 @@ Checks include:
   `redaction` state (`partial` is limited to visible fields; `unknown` is
   indeterminate).
 - Duplicate event IDs are grouped by ID, not by first occurrence. Exact
-  duplicates are counted once and force `indeterminate`; conflicting records
+  duplicates are counted once and force `indeterminate`, including identical
+  `failed` duplicates; conflicting records
   sharing an ID are excluded from deterministic spend and difference checks
   regardless of page/order, while other trusted records continue to be
   checked. Duplicate events never inflate spend totals. Status is part of the
@@ -157,6 +159,10 @@ Checks include:
   occurrences are ignored rather than becoming the group representative.
   Coverage counts still reflect all unique record IDs, and global source/time
   anomalies remain reported.
+- Evidence source IDs use the semantic page number (`activity-page-N`) rather
+  than the caller's array index, so page reordering does not create spurious
+  source-reference drift. An out-of-order input still receives the explicit
+  page-order finding.
 
 ## Findings, privacy, and bounds
 
@@ -233,5 +239,5 @@ When defects coexist, the conclusion priority is:
   credentials, and does not generate shell commands or move funds.
 - D8 did not itself implement CLI wiring, Markdown output, or packaging; D9
   adds the CLI JSON wiring, synthetic demo, pack smoke test, and Node 22 CI.
-  D10 hardening and real `kpass`/Skills compatibility claims remain out of
-  scope.
+  D10 adds local cross-page and CLI metamorphic regression coverage, but real
+  `kpass`/Skills compatibility claims remain out of scope.

@@ -7,7 +7,7 @@ product, a payment client, or a settlement verifier.
 ## Status
 
 This repository contains the D1 project skeleton and incremental offline work
-through D9. The deterministic offline CLI commands `validate-fixtures`,
+through D10. The deterministic offline CLI commands `validate-fixtures`,
 `review`, and `reconcile` are wired. The v1 schemas, synthetic fixtures,
 contract tests, and CLI integration tests in this repository prove only KASP's
 own structure and validation behavior. They do not prove Passport or real
@@ -143,8 +143,10 @@ D9 wires the offline CLI, adds strict `kasp.cli-review.v1` and
 `kasp.cli-reconcile.v1` request validation on top of the D5 parser, provides
 synthetic end-to-end samples and a reproducible demo, adds CLI integration
 tests, an offline tarball install smoke check, and a Node 22 CI workflow. See
-`docs/cli.md`. No D10 hardening, real adapter, network/account integration, or
-package publication is included.
+`docs/cli.md`. D10 adds cross-page metamorphic reconciliation tests, stable
+semantic page references, and a regression for identical failed duplicates.
+There is still no real adapter, network/account integration, or package
+publication.
 
 ## Version fields
 

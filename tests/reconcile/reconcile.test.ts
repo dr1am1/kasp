@@ -825,6 +825,59 @@ test("observed and failed duplicates of the same event are excluded as a status 
   );
 });
 
+test("identical failed duplicates remain indeterminate beside independent observed records", async () => {
+  const official = await officialBaseline();
+  const failed = makeRecord("failed-duplicate", { status: "failed" });
+  const observed = makeRecord("independent-observed");
+  const output = await reconcile({
+    official,
+    activityPages: [makePage(1, [failed, clone(failed), observed])],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(output);
+
+  assert.equal(output.conclusion, "indeterminate");
+  assert.equal(output.exitCode, 3);
+  assert.ok(hasRule(output, RECONCILE_RULE_IDS.duplicateEvent));
+  assert.equal(hasRule(output, RECONCILE_RULE_IDS.perCallLimit), false);
+  assert.equal(hasRule(output, RECONCILE_RULE_IDS.totalLimit), false);
+});
+
+test("page-order metamorphisms keep semantic findings stable while reporting order defects", async () => {
+  const official = await officialBaseline();
+  const trustedOverLimit = withAtomicAmount(
+    makeRecord("order-stable-over-limit"),
+    "300000",
+  );
+  const futureDuplicate = makeRecord("order-stable-over-limit");
+  const trustedPage = makePage(1, [trustedOverLimit]);
+  const futurePage = makePage(2, [futureDuplicate]);
+  (futurePage["source"] as Record<string, unknown>)["exportedAt"] =
+    "2026-12-18T01:00:00Z";
+
+  const forward = await reconcile({
+    official,
+    activityPages: [trustedPage, futurePage],
+    scope: defaultScope(),
+  });
+  const reversed = await reconcile({
+    official,
+    activityPages: [futurePage, trustedPage],
+    scope: defaultScope(),
+  });
+  await assertSchemaValid(forward);
+  await assertSchemaValid(reversed);
+
+  assert.equal(forward.conclusion, "discrepancy_detected");
+  assert.equal(reversed.conclusion, "discrepancy_detected");
+  const semanticFindings = (output: ReconcileOutput) =>
+    output.report.findings.filter(
+      (finding) => finding.ruleId !== RECONCILE_RULE_IDS.pageOrder,
+    );
+  assert.deepEqual(semanticFindings(forward), semanticFindings(reversed));
+  assert.ok(hasRule(reversed, RECONCILE_RULE_IDS.pageOrder));
+});
+
 test("synthetic and non-synthetic provenance is isolated in both directions and across pages", async () => {
   const syntheticOfficial = await officialBaseline();
   const syntheticOfficialOverLimit = clone(syntheticOfficial);
